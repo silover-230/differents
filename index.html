@@ -527,6 +527,16 @@
         <label>Dernier rappel, au plus tard, à
           <input type="time" id="rappel-fin">
         </label>
+        <p class="muted" style="margin:8px 0 4px">Les jours où je le reçois</p>
+        <div id="rappel-jours" style="display:flex;flex-wrap:wrap;gap:6px">
+          <label class="chip"><input type="checkbox" value="0"> Lun</label>
+          <label class="chip"><input type="checkbox" value="1"> Mar</label>
+          <label class="chip"><input type="checkbox" value="2"> Mer</label>
+          <label class="chip"><input type="checkbox" value="3"> Jeu</label>
+          <label class="chip"><input type="checkbox" value="4"> Ven</label>
+          <label class="chip"><input type="checkbox" value="5"> Sam</label>
+          <label class="chip"><input type="checkbox" value="6"> Dim</label>
+        </div>
         <p>
           <button type="button" id="rappel-enregistrer">Enregistrer le rappel</button>
           <button type="button" id="rappel-retirer">Retirer</button>
@@ -1178,6 +1188,8 @@ function renderEdit() {
   document.getElementById("edit-titre").textContent = r.nom;
   document.getElementById("rappel-heure").value = r.rappel ? r.rappel.heure : "";
   document.getElementById("rappel-fin").value = r.rappel && r.rappel.fin ? r.rappel.fin : "";
+  const joursCoches = r.rappel && r.rappel.jours ? r.rappel.jours : [0, 1, 2, 3, 4, 5, 6];
+  document.querySelectorAll("#rappel-jours input").forEach(cb => { cb.checked = joursCoches.includes(Number(cb.value)); });
   document.getElementById("msg-rappel").textContent = "";
   const el = document.getElementById("etapes-liste");
   el.innerHTML = "";
@@ -1262,7 +1274,9 @@ document.getElementById("rappel-enregistrer").addEventListener("click", () => {
   const fin = document.getElementById("rappel-fin").value;
   if (!heure || !fin) { msg.textContent = "Choisis l'heure du premier rappel et celle du dernier."; return; }
   if (minutesOf(fin) <= minutesOf(heure)) { msg.textContent = "Le dernier rappel doit être après le premier."; return; }
-  r.rappel = { heure: heure, fin: fin };
+  const jours = [...document.querySelectorAll("#rappel-jours input:checked")].map(cb => Number(cb.value));
+  if (!jours.length) { msg.textContent = "Choisis au moins un jour."; return; }
+  r.rappel = { heure: heure, fin: fin, jours: jours };
   saveRoutines();
   msg.textContent = "Rappel enregistré.";
 });
@@ -1276,7 +1290,10 @@ document.getElementById("rappel-retirer").addEventListener("click", () => {
   document.getElementById("msg-rappel").textContent = "Rappel retiré.";
 });
 function texteRappel(r) {
-  return r.rappel && r.rappel.fin ? "Rappel à " + r.rappel.heure + ", puis dernier rappel à " + r.rappel.fin : "Pas de rappel";
+  const nomsJours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+  const quels = r.rappel && r.rappel.jours && r.rappel.jours.length < 7
+    ? " les " + r.rappel.jours.map(j => nomsJours[j]).join(", ") : "";
+  return r.rappel && r.rappel.fin ? "Rappel à " + r.rappel.heure + ", puis dernier rappel à " + r.rappel.fin + quels : "Pas de rappel";
 }
 
 /* Vue d'une routine conclue : Démarrer ou Modifier */
@@ -1547,6 +1564,7 @@ function verifierRappels() {
   const minutesMaintenant = maintenant.getHours() * 60 + maintenant.getMinutes();
   routines.forEach(r => {
     if (!r.conclue || !r.rappel || !r.rappel.fin) return;
+    if (r.rappel.jours && !r.rappel.jours.includes((new Date().getDay() + 6) % 7)) return; // jour non choisi
     if (routineFaiteAujourdhui(r.id)) return;
     const jour = dateDuJour();
     const envois = lireEnvois();
