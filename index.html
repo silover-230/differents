@@ -1750,6 +1750,45 @@ const REPERES = [
   { x: 138, y: 341, nom: "Pied gauche" }
 ];
 
+// Pour une douleur ressentie en profondeur : structures possibles sous la zone. Ce n'est qu'une indication.
+const ORGANES_PROFONDS = {
+  "Front": "le cerveau, les sinus frontaux",
+  "Arrière de la tête": "le cerveau, les muscles de la nuque",
+  "Tempe droite": "les sinus, l'articulation de la mâchoire",
+  "Tempe gauche": "les sinus, l'articulation de la mâchoire",
+  "Mâchoire": "l'articulation de la mâchoire, les dents",
+  "Cou": "la gorge, la thyroïde, les vertèbres cervicales",
+  "Haut de la nuque": "les vertèbres cervicales",
+  "Nuque": "les vertèbres cervicales",
+  "Épaule droite": "l'articulation de l'épaule, le foie (la douleur peut y être ressentie)",
+  "Épaule gauche": "l'articulation de l'épaule, le cœur (la douleur peut y être ressentie)",
+  "Poitrine droite": "les poumons, la plèvre, le foie",
+  "Poitrine gauche": "les poumons, le cœur, l'estomac",
+  "Cœur": "le cœur, l'œsophage",
+  "Haut du dos, côté droit": "les poumons, le foie, la vésicule biliaire",
+  "Haut du dos, côté gauche": "les poumons, le cœur, l'estomac",
+  "Ventre": "l'estomac, l'intestin, le foie, les reins, la vessie",
+  "Bas du dos": "les reins, la vessie, les vertèbres lombaires",
+  "Bassin": "la vessie, l'utérus ou les ovaires, l'intestin",
+  "Fesses": "le nerf sciatique, l'articulation de la hanche",
+  "Bras droit": "l'os ou les muscles du bras",
+  "Bras gauche": "l'os ou les muscles du bras",
+  "Coude droit": "l'articulation du coude",
+  "Coude gauche": "l'articulation du coude",
+  "Poignet droit": "l'articulation du poignet",
+  "Poignet gauche": "l'articulation du poignet",
+  "Cuisse droite": "l'os ou les muscles de la cuisse",
+  "Cuisse gauche": "l'os ou les muscles de la cuisse",
+  "Genou droit": "l'articulation du genou",
+  "Genou gauche": "l'articulation du genou",
+  "Mollet droit": "les muscles ou les tendons du mollet",
+  "Mollet gauche": "les muscles ou les tendons du mollet",
+  "Cheville droite": "l'articulation de la cheville",
+  "Cheville gauche": "l'articulation de la cheville",
+  "Pied droit": "les os ou les tendons du pied",
+  "Pied gauche": "les os ou les tendons du pied"
+};
+
 let vueCorps = "devant";
 let pts = []; // { id, vue, x, y, niveau }
 let nextPtId = 1;
@@ -1972,8 +2011,31 @@ function renderHistCorps() {
   list.forEach(e => {
     const li = document.createElement("li");
     const d = new Date(e.date).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
-    li.textContent = d + " · vue " + (e.vue === "dos" ? "de dos" : "de face") + " · " +
+    const titre = document.createElement("div");
+    titre.textContent = d + " · vue " + (e.vue === "dos" ? "de dos" : "de face") + " · " +
       (e.points || e.zones || []).map(p => p.zone + " (" + p.niveau + ")").join(", ");
+    li.appendChild(titre);
+    const reps = [];
+    if (e.type) reps.push("Type : " + e.type);
+    if (e.profondeur) reps.push("Profondeur : " + e.profondeur);
+    if (e.duree) reps.push("Depuis : " + e.duree);
+    if (e.frequence) reps.push("Fréquence : " + e.frequence);
+    if (e.intensite !== null && e.intensite !== undefined) reps.push("Intensité : " + e.intensite + " / 10");
+    if (e.impact) reps.push("Impact : " + e.impact);
+    if (e.aggrave) reps.push("Aggrave ou soulage : " + e.aggrave);
+    if (e.signes && e.signes.length) reps.push("Signes : " + e.signes.join(", "));
+    reps.forEach(t => {
+      const r = document.createElement("div");
+      r.className = "muted";
+      r.textContent = t;
+      li.appendChild(r);
+    });
+    if (e.analyse) {
+      const a = document.createElement("div");
+      a.style.marginTop = "6px";
+      a.textContent = e.analyse;
+      li.appendChild(a);
+    }
     h.appendChild(li);
   });
 }
@@ -1995,6 +2057,14 @@ function analyserDouleur(e) {
   else if ((e.profondeur || "").startsWith("En surface")) phrases.push("Une douleur en surface vient souvent de la peau ou des muscles, par exemple après un effort ou une mauvaise position.");
   if (profond && e.vue === "dos" && zones.some(z => /bas du dos|lomb|rein/i.test(z))) {
     phrases.push("Une douleur profonde dans le bas du dos peut parfois venir des reins, mais seul un médecin peut le vérifier.");
+  }
+
+  if (profond) {
+    const organes = [...new Set((e.points || []).map(p => ORGANES_PROFONDS[p.zone]).filter(Boolean))];
+    if (organes.length) phrases.push("Située en profondeur, la douleur pourrait venir de l'un de ces endroits à l'intérieur du corps : " + organes.join(" ; ") + ".");
+    if ((e.points || []).some(p => /poitrine|cœur|épaule gauche/i.test(p.zone))) {
+      phrases.push("Une douleur profonde dans la poitrine, ou qui part vers l'épaule gauche, doit être évaluée rapidement par un médecin. En cas de douleur intense, appelle le 15.");
+    }
   }
 
   if (e.intensite !== null && e.intensite !== undefined) {
@@ -2021,6 +2091,16 @@ function analyserDouleur(e) {
 
   const alerte = (e.intensite >= 8) || s.includes("Fièvre") || s.includes("Gonflement") || s.includes("Rougeur");
   if (alerte) phrases.push("Ces réponses demandent un avis médical rapidement.");
+
+  // Gestes pour apaiser (général, sans médicament ni dose)
+  const gestes = [];
+  if (!profond && (e.frequence === "Après un effort ou une position" || (e.profondeur || "").startsWith("En surface"))) {
+    gestes.push("une chaleur douce sur la zone, des mouvements doux et une position moins contraignante");
+  }
+  if (profond) gestes.push("du repos, une respiration lente, sans forcer sur la zone");
+  if ((e.intensite || 0) >= 4) gestes.push("te poser dans un endroit calme et respirer lentement");
+  if (e.impact === "Beaucoup") gestes.push("alléger ta journée si tu peux");
+  if (gestes.length) phrases.push("Pour apaiser un peu la douleur, tu peux essayer : " + gestes.join(" ; ") + ". Pour les médicaments, demande l'avis d'un pharmacien.");
 
   phrases.push("Ce n'est qu'une indication calculée à partir de tes réponses, pas un diagnostic : seul un médecin peut dire d'où vient la douleur.");
   return phrases.join(" ");
@@ -2926,7 +3006,11 @@ function etapesDouleur() {
 function majQuestionsDouleur() {
   const el = document.getElementById("carte-douleur");
   if (!el) return;
-  el.style.display = pts.some(p => p.vue === vueCorps) ? "" : "none";
+  const visible = pts.some(p => p.vue === vueCorps);
+  el.style.display = visible ? "" : "none";
+  // Le point ne s'enregistre qu'avec ses réponses : on passe par « Terminer et enregistrer »
+  const save = document.getElementById("corps-save");
+  if (save) save.style.display = visible ? "none" : "";
 }
 // Après un enregistrement de point, les réponses repartent à zéro pour le point suivant
 function resetQuestionsDouleur() {
@@ -2963,7 +3047,7 @@ function finDouleur(r) {
   el.appendChild(h);
   const p = document.createElement("p");
   p.className = "muted";
-  p.textContent = "Ces réponses seront enregistrées avec ton point, quand tu appuies sur « Enregistrer ce point », plus bas.";
+  p.textContent = "Quand tu appuies sur « Terminer et enregistrer », le point et tes réponses sont ajoutés à l'historique, avec le bilan.";
   el.appendChild(p);
   if ((st.intensite !== null && st.intensite >= 8) || st.signes.has("Fièvre") || st.signes.has("Gonflement") || st.signes.has("Rougeur")) {
     const a = document.createElement("p");
@@ -2971,7 +3055,7 @@ function finDouleur(r) {
     a.textContent = "Si la douleur est forte, apparaît après un choc, ou s'accompagne de fièvre, de gonflement ou de rougeur, parle-en à un médecin rapidement.";
     el.appendChild(a);
   }
-  el.appendChild(bouton("Recommencer les questions", "", () => lancerQuestions(el, etapesDouleur(), finDouleur)));
+  el.appendChild(bouton("Terminer et enregistrer", "primary", () => document.getElementById("corps-save").click()));
 }
 
 lancerQuestions(document.getElementById("carte-sommeil"), etapesSommeil(), finSommeil);
