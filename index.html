@@ -67,7 +67,7 @@
 
   /* Barre du bas */
   .dock{
-    position:fixed;left:50%;bottom:12px;transform:translateX(-50%);
+    position:fixed;left:0;right:0;margin:0 auto;bottom:calc(12px + env(safe-area-inset-bottom, 0px));
     width:min(520px, calc(100% - 24px));
     display:flex;gap:4px;padding:6px;border-radius:20px;
     background:rgba(255,255,255,.5);
@@ -2348,7 +2348,7 @@ function afficherEtapeVessie() {
   if (vessieEtape === "repos") {
     h.textContent = "J'ai uriné";
     sous.textContent = "Appuie à chaque fois. Tu peux le noter autant de fois que besoin dans la journée.";
-    zone.appendChild(bouton("J'ai urié", "primary", () => { vessieEtape = "urgente"; vessieMessage = ""; afficherEtapeVessie(); }));
+    zone.appendChild(bouton("J'ai uriné", "primary", () => { vessieEtape = "urgente"; vessieMessage = ""; afficherEtapeVessie(); }));
     if (vessieMessage) {
       const m = document.createElement("p");
       m.style.margin = "10px 0 0";
