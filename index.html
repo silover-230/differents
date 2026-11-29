@@ -385,7 +385,7 @@
       <div class="opts" id="batterie" role="group" aria-label="Batterie sociale"></div>
     </div>
 
-    <div class="panel p-lime">
+    <div class="panel p-lime" id="pourquoi-panel">
       <h2>3. Pourquoi ?</h2>
       <div id="raisons"></div>
       <input type="text" id="autre" placeholder="Autre (facultatif)">
@@ -921,11 +921,25 @@ RESSENTI.forEach(([niveau]) => btn(niveau, ressentiEl, b => choisirOuAnnuler(res
 
 const batEl = document.getElementById("batterie");
 BATTERIE.forEach(([label, pct]) => btn(label + " (" + pct + " %)", batEl, b => choisirOuAnnuler(batEl, b,
-  () => { state.batterie = { label, pct }; },
-  () => { state.batterie = null; }
+  () => { state.batterie = { label, pct }; majPourquoi(); },
+  () => { state.batterie = null; majPourquoi(); }
 )));
 
 chipGroup(document.getElementById("raisons"), RAISONS, state.raisons);
+
+// « Pourquoi ? » n'est proposé que si la batterie sociale est en dessous de 100 %.
+// Sinon, les raisons et le texte « Autre » sont vidés pour ne rien enregistrer d'obsolète.
+function pourquoiVisible() { return !!state.batterie && state.batterie.pct < 100; }
+function majPourquoi() {
+  const visible = pourquoiVisible();
+  document.getElementById("pourquoi-panel").style.display = visible ? "" : "none";
+  if (!visible) {
+    state.raisons.clear();
+    document.querySelectorAll("#raisons input").forEach(cb => { cb.checked = false; });
+    document.getElementById("autre").value = "";
+  }
+}
+majPourquoi();
 
 function renderHist() {
   const h = document.getElementById("hist");
@@ -954,8 +968,8 @@ document.getElementById("save").addEventListener("click", () => {
     ressenti: state.ressenti,
     mot: state.mot,
     batterie: state.batterie,
-    raisons: [...state.raisons],
-    autre: document.getElementById("autre").value.trim()
+    raisons: pourquoiVisible() ? [...state.raisons] : [],
+    autre: pourquoiVisible() ? document.getElementById("autre").value.trim() : ""
   };
   const list = loadKey(KEY);
   list.push(entry);
@@ -979,8 +993,8 @@ document.getElementById("demeler").addEventListener("click", async () => {
   const donnees = {
     ressenti: state.ressenti, mot: state.mot,
     batterie: state.batterie ? state.batterie.label + " (" + state.batterie.pct + " %)" : null,
-    raisons: [...state.raisons],
-    autre: document.getElementById("autre").value.trim()
+    raisons: pourquoiVisible() ? [...state.raisons] : [],
+    autre: pourquoiVisible() ? document.getElementById("autre").value.trim() : ""
   };
   bouton.disabled = true;
   out.textContent = "Je réfléchis…";
