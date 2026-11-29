@@ -1875,6 +1875,7 @@ function dessinerCorpsDessin() {
 }
 
 function renderPoints() {
+  majQuestionsDouleur();
   corpsSvg.querySelectorAll("[data-point]").forEach(n => n.remove());
   pts.filter(p => p.vue === vueCorps).forEach(p => {
     const c = document.createElementNS(NS, "circle");
@@ -2040,6 +2041,15 @@ document.getElementById("corps-save").addEventListener("click", () => {
   const list = loadKey(KEY_CORPS);
   list.push(entry);
   msg.textContent = persistKey(KEY_CORPS, list) ? "Point enregistré." : "Impossible d'enregistrer ici.";
+  // Les réponses sont aussi ajoutées au bilan de la douleur, avec la même date que le point
+  const rep = reponsesDouleur();
+  const ontDesReponses = rep.type || rep.duree || rep.frequence || rep.profondeur || rep.impact || rep.intensite !== null || rep.aggrave || rep.signes.length;
+  if (ontDesReponses) {
+    const d = loadKey(KEY_DOULEUR);
+    d.push({ date: entry.date, type: rep.type, profondeur: rep.profondeur, duree: rep.duree, frequence: rep.frequence, intensite: rep.intensite, aggrave: rep.aggrave, impact: rep.impact, signes: rep.signes });
+    persistKey(KEY_DOULEUR, d);
+  }
+  resetQuestionsDouleur();
   renderHistCorps();
 });
 document.getElementById("corps-clear").addEventListener("click", () => {
@@ -2912,6 +2922,26 @@ function etapesDouleur() {
     { cle: "signes", titre: "Signes associés", aide: "Tu peux en choisir plusieurs.", rendu: rendMulti(CHOIX_DOULEUR.signes) }
   ];
 }
+// Les questions ne s'affichent que s'il y a au moins un point placé sur la vue en cours
+function majQuestionsDouleur() {
+  const el = document.getElementById("carte-douleur");
+  if (!el) return;
+  el.style.display = pts.some(p => p.vue === vueCorps) ? "" : "none";
+}
+// Après un enregistrement de point, les réponses repartent à zéro pour le point suivant
+function resetQuestionsDouleur() {
+  typeDouleur = null;
+  reponsesDouleurEtat.duree = null;
+  reponsesDouleurEtat.frequence = null;
+  reponsesDouleurEtat.profondeur = null;
+  reponsesDouleurEtat.impact = null;
+  reponsesDouleurEtat.intensite = null;
+  reponsesDouleurEtat.aggrave = "";
+  reponsesDouleurEtat.signes.clear();
+  const tc = document.getElementById("type-choisi");
+  if (tc) tc.textContent = "";
+  lancerQuestions(document.getElementById("carte-douleur"), etapesDouleur(), finDouleur);
+}
 function finDouleur(r) {
   const el = document.getElementById("carte-douleur");
   typeDouleur = r.type || null;
@@ -2926,9 +2956,6 @@ function finDouleur(r) {
   st.aggrave = r.aggrave ? String(r.aggrave).trim() : "";
   st.impact = r.impact || null;
   st.signes = new Set((r.signes || []).filter(s => s !== "Aucun"));
-  const enregistrements = loadKey(KEY_DOULEUR);
-  enregistrements.push({ date: new Date().toISOString(), type: r.type || null, profondeur: r.profondeur || null, duree: r.duree || null, frequence: r.frequence || null, intensite: st.intensite, aggrave: st.aggrave, impact: r.impact || null, signes: [...st.signes] });
-  persistKey(KEY_DOULEUR, enregistrements);
   el.innerHTML = "";
   animerCarte(el);
   const h = document.createElement("h2");
@@ -2936,7 +2963,7 @@ function finDouleur(r) {
   el.appendChild(h);
   const p = document.createElement("p");
   p.className = "muted";
-  p.textContent = "Enregistré pour ton bilan. Tu peux aussi les joindre à ton point avec « Enregistrer ce point », plus bas.";
+  p.textContent = "Ces réponses seront enregistrées avec ton point, quand tu appuies sur « Enregistrer ce point », plus bas.";
   el.appendChild(p);
   if ((st.intensite !== null && st.intensite >= 8) || st.signes.has("Fièvre") || st.signes.has("Gonflement") || st.signes.has("Rougeur")) {
     const a = document.createElement("p");
