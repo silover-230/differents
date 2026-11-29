@@ -212,7 +212,7 @@
   };
   Storage.prototype.removeItem = function (k) {
     effacerBrut.call(this, k);
-    if (this === localStorage && estSync(k)) {
+    if (this === localStorage && estSync(k) && !window.effacementEnCours) {
       const f = file(); f[k] = { op: "del" }; sauverFile(f); envoyer();
     }
   };
@@ -343,6 +343,7 @@
     session = data.session;
     if (!session) { interfaceConnexion(); return; }
     boutonDeconnexion();
+    if (window.profilDemarrer) window.profilDemarrer();
     try {
       const change = await tirer();
       await envoyer();
@@ -3455,6 +3456,275 @@ function icsRoutine(r) {
 
 setInterval(verifierRappelEau, 60000);
 renderEau();
+</script>
+<script>
+/* ===== Fiche profil : accueil, fiche, export, suppression ===== */
+(function () {
+  const TROUBLES = ["TDAH", "Autisme", "Dyslexie", "Dyspraxie", "Dyscalculie", "Haut potentiel", "Autre"];
+  const PAS_PRECISER = "Je préfère ne pas préciser";
+  const VUE = 'viewBox="-56 -56 112 112"';
+  const AVATARS = [
+    { cle: "chat", nom: "Chat", svg: '<circle r="50" fill="#EEEDFE"/><polygon points="-24,-6 -26,-36 -4,-22" fill="#7F77DD"/><polygon points="24,-6 26,-36 4,-22" fill="#7F77DD"/><polygon points="-18,-12 -20,-28 -8,-20" fill="#CECBF6"/><polygon points="18,-12 20,-28 8,-20" fill="#CECBF6"/><ellipse cy="2" rx="28" ry="25" fill="#7F77DD"/><ellipse cy="12" rx="14" ry="9" fill="#AFA9EC"/><ellipse cx="-10" cy="-2" rx="3.5" ry="4.5" fill="#26215C"/><ellipse cx="10" cy="-2" rx="3.5" ry="4.5" fill="#26215C"/><circle cx="-9" cy="-3.5" r="1.2" fill="#FFFFFF"/><circle cx="11" cy="-3.5" r="1.2" fill="#FFFFFF"/><polygon points="-2.5,6 2.5,6 0,8.5" fill="#D4537E"/><path d="M0 8.5 Q-3 12 -6 10 M0 8.5 Q3 12 6 10" stroke="#26215C" stroke-width="1.2" fill="none"/><path d="M-16 8 L-30 5 M-16 11 L-30 12 M16 8 L30 5 M16 11 L30 12" stroke="#26215C" stroke-width="0.8" fill="none"/><circle cx="-18" cy="8" r="3.5" fill="#F4C0D1"/><circle cx="18" cy="8" r="3.5" fill="#F4C0D1"/><path d="M-14 24 Q0 30 14 24 L14 27 Q0 33 -14 27 Z" fill="#534AB7"/><circle cy="31" r="3" fill="#FAC775"/>' },
+    { cle: "renard", nom: "Renard", svg: '<circle r="50" fill="#FAECE7"/><polygon points="-26,-6 -20,-34 -4,-10" fill="#D85A30"/><polygon points="26,-6 20,-34 4,-10" fill="#D85A30"/><polygon points="-21,-10 -19,-26 -10,-13" fill="#2C2C2A"/><polygon points="21,-10 19,-26 10,-13" fill="#2C2C2A"/><path d="M-26 -6 Q-22 -14 -14 -12 L0 -4 L14 -12 Q22 -14 26 -6 Q28 6 14 18 Q6 26 0 28 Q-6 26 -14 18 Q-28 6 -26 -6 Z" fill="#D85A30"/><path d="M-12 6 Q0 0 12 6 Q8 22 0 26 Q-8 22 -12 6 Z" fill="#FFFFFF"/><path d="M-16 -2 Q-10 -6 -5 -1 Q-10 1 -16 -2 Z" fill="#412402"/><path d="M16 -2 Q10 -6 5 -1 Q10 1 16 -2 Z" fill="#412402"/><ellipse cx="0" cy="14" rx="3" ry="2.5" fill="#2C2C2A"/><path d="M0 17 L0 21" stroke="#712B13" stroke-width="1.2" fill="none"/>' },
+    { cle: "hibou", nom: "Hibou", svg: '<circle r="50" fill="#FAEEDA"/><polygon points="-22,-22 -26,-40 -8,-28" fill="#854F0B"/><polygon points="22,-22 26,-40 8,-28" fill="#854F0B"/><ellipse cy="4" rx="28" ry="32" fill="#BA7517"/><path d="M-28 8 Q-36 24 -24 34 Q-22 20 -28 8 Z" fill="#854F0B"/><path d="M28 8 Q36 24 24 34 Q22 20 28 8 Z" fill="#854F0B"/><circle cx="-10" cy="-4" r="13" fill="#FAC775"/><circle cx="10" cy="-4" r="13" fill="#FAC775"/><circle cx="-10" cy="-4" r="7" fill="#FFFFFF"/><circle cx="10" cy="-4" r="7" fill="#FFFFFF"/><circle cx="-10" cy="-4" r="4.5" fill="#412402"/><circle cx="10" cy="-4" r="4.5" fill="#412402"/><circle cx="-8.5" cy="-5.5" r="1.3" fill="#FFFFFF"/><circle cx="11.5" cy="-5.5" r="1.3" fill="#FFFFFF"/><polygon points="-4,4 4,4 0,12" fill="#633806"/><path d="M-8 20 Q0 26 8 20 M-10 26 Q0 32 10 26" stroke="#FAC775" stroke-width="2" fill="none"/>' },
+    { cle: "lapin", nom: "Lapin", svg: '<circle r="50" fill="#F1EFE8"/><ellipse cx="-12" cy="-32" rx="7" ry="20" fill="#D3D1C7"/><ellipse cx="12" cy="-32" rx="7" ry="20" fill="#D3D1C7"/><ellipse cx="-12" cy="-32" rx="3.5" ry="13" fill="#F4C0D1"/><ellipse cx="12" cy="-32" rx="3.5" ry="13" fill="#F4C0D1"/><circle cy="4" r="26" fill="#D3D1C7"/><circle cx="-14" cy="10" r="4" fill="#F4C0D1"/><circle cx="14" cy="10" r="4" fill="#F4C0D1"/><circle cx="-9" cy="0" r="3.5" fill="#2C2C2A"/><circle cx="9" cy="0" r="3.5" fill="#2C2C2A"/><circle cx="-8" cy="-1" r="1.1" fill="#FFFFFF"/><circle cx="10" cy="-1" r="1.1" fill="#FFFFFF"/><polygon points="-3,8 3,8 0,11" fill="#D4537E"/><path d="M-16 12 L-28 10 M-16 14 L-28 16 M16 12 L28 10 M16 14 L28 16" stroke="#888780" stroke-width="0.8" fill="none"/><polygon points="-4,23 -12,18 -12,28" fill="#D4537E"/><polygon points="4,23 12,18 12,28" fill="#D4537E"/><circle cy="23" r="2.5" fill="#993556"/>' },
+    { cle: "soleil", nom: "Soleil", svg: '<circle r="50" fill="#FAEEDA"/><path d="M28 0L38 0M19.8 19.8L26.9 26.9M0 28L0 38M-19.8 19.8L-26.9 26.9M-28 0L-38 0M-19.8 -19.8L-26.9 -26.9M0 -28L0 -38M19.8 -19.8L26.9 -26.9" stroke="#EF9F27" stroke-width="4" stroke-linecap="round" fill="none"/><circle r="20" fill="#EF9F27"/>' },
+    { cle: "lune", nom: "Lune", svg: '<circle r="50" fill="#CECBF6"/><circle r="26" fill="#534AB7"/><circle cx="12" cy="-6" r="22" fill="#CECBF6"/><circle cx="26" cy="-26" r="2" fill="#FFFFFF"/><circle cx="32" cy="-12" r="1.4" fill="#FFFFFF"/><circle cx="24" cy="14" r="1.6" fill="#FFFFFF"/>' },
+    { cle: "fleur", nom: "Fleur", svg: '<circle r="50" fill="#FBEAF0"/><path d="M0 8 Q-1 20 0 32" stroke="#3B6D11" stroke-width="3" fill="none"/><ellipse cx="-12" cy="22" rx="9" ry="4" transform="rotate(-25 -12 22)" fill="#97C459"/><ellipse cx="12" cy="22" rx="9" ry="4" transform="rotate(25 12 22)" fill="#97C459"/><circle cx="0" cy="-12" r="9" fill="#D4537E"/><circle cx="11.4" cy="-3.7" r="9" fill="#D4537E"/><circle cx="7" cy="9.7" r="9" fill="#D4537E"/><circle cx="-7" cy="9.7" r="9" fill="#D4537E"/><circle cx="-11.4" cy="-3.7" r="9" fill="#D4537E"/><circle r="6" fill="#FAC775"/>' }
+  ];
+  let profil = null, uid = null, overlay = null, rangee = null, boutonProfil = null, salut = null;
+
+  function avatarEl(cle, pseudo) {
+    const d = document.createElement("span");
+    d.style.cssText = "display:flex;align-items:center;justify-content:center;width:100%;height:100%";
+    const a = AVATARS.find(x => x.cle === cle);
+    if (a) d.innerHTML = '<svg ' + VUE + ' width="100%" height="100%" aria-hidden="true">' + a.svg + '</svg>';
+    else {
+      d.textContent = (pseudo || "?").trim().charAt(0).toUpperCase() || "?";
+      d.style.fontWeight = "600";
+      d.style.fontSize = "1.1rem";
+    }
+    return d;
+  }
+  function fermer() { if (overlay) { overlay.remove(); overlay = null; } }
+  function ouvrir(fermable) {
+    fermer();
+    overlay = document.createElement("div");
+    overlay.style.cssText = "position:fixed;inset:0;z-index:10000;background:rgba(58,21,56,.28);display:flex;align-items:center;justify-content:center;padding:16px";
+    const boite = document.createElement("div");
+    boite.style.cssText = "width:min(440px,100%);max-height:88vh;overflow:auto;background:var(--lavender);border-radius:24px;padding:20px;border:3px solid var(--orchid);box-shadow:0 14px 40px rgba(58,21,56,.25)";
+    overlay.appendChild(boite);
+    if (fermable) overlay.addEventListener("click", e => { if (e.target === overlay) fermer(); });
+    document.body.appendChild(overlay);
+    return boite;
+  }
+  function titre(t) { const h = document.createElement("h2"); h.textContent = t; return h; }
+  function para(t, cls) { const p = document.createElement("p"); p.className = cls || "muted"; p.textContent = t; return p; }
+  function champ(label, input) { const l = document.createElement("label"); l.style.display = "block"; l.style.marginTop = "10px"; l.textContent = label; l.appendChild(input); return l; }
+
+  function appliquer() {
+    if (!profil || !rangee) return;
+    boutonProfil.replaceChildren(avatarEl(profil.avatar, profil.pseudo));
+    boutonProfil.setAttribute("aria-label", "Ma fiche");
+    salut.textContent = "Bonjour " + (profil.prenom_appel || profil.pseudo) + ", comment tu vas aujourd'hui ?";
+    rangee.hidden = false;
+  }
+
+  function formulaire(boite, existant, accueil) {
+    boite.replaceChildren();
+    const data = {
+      avatar: existant ? existant.avatar : null,
+      trouble: existant && Array.isArray(existant.trouble) ? existant.trouble : []
+    };
+    boite.appendChild(titre(accueil ? "Bienvenue" : "Modifier ma fiche"));
+    if (accueil) boite.appendChild(para("Tout est facultatif, sauf le pseudo. Tu pourras tout changer plus tard."));
+
+    const pseudoIn = document.createElement("input");
+    pseudoIn.type = "text"; pseudoIn.maxLength = 30; pseudoIn.value = existant ? existant.pseudo : "";
+    boite.appendChild(champ("Pseudo (obligatoire)", pseudoIn));
+
+    const prenomIn = document.createElement("input");
+    prenomIn.type = "text"; prenomIn.maxLength = 30; prenomIn.value = existant && existant.prenom_appel ? existant.prenom_appel : "";
+    boite.appendChild(champ("Comment veux-tu qu'on t'appelle ? (facultatif)", prenomIn));
+
+    boite.appendChild(para("Photo (facultatif)"));
+    const grille = document.createElement("div");
+    grille.style.cssText = "display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px";
+    [{ cle: null, nom: "Aucune" }].concat(AVATARS).forEach(a => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("aria-label", a.nom);
+      b.setAttribute("aria-pressed", String(data.avatar === a.cle));
+      b.style.padding = "6px";
+      if (a.cle) b.appendChild(avatarEl(a.cle)); else b.textContent = "Aucune";
+      b.addEventListener("click", () => {
+        data.avatar = a.cle;
+        grille.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", "false"));
+        b.setAttribute("aria-pressed", "true");
+      });
+      grille.appendChild(b);
+    });
+    boite.appendChild(grille);
+
+    boite.appendChild(para("Trouble neuroatypique (facultatif)"));
+    const chips = document.createElement("div");
+    chips.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px";
+    const cases = [];
+    TROUBLES.concat([PAS_PRECISER]).forEach(nom => {
+      const l = document.createElement("label");
+      l.className = "chip";
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.value = nom; cb.checked = data.trouble.includes(nom);
+      cb.addEventListener("change", () => {
+        if (!cb.checked) return;
+        if (nom === PAS_PRECISER) cases.forEach(c => { if (c.value !== PAS_PRECISER) c.checked = false; });
+        else { const p = cases.find(c => c.value === PAS_PRECISER); if (p) p.checked = false; }
+      });
+      l.append(cb, document.createTextNode(nom));
+      chips.appendChild(l);
+      cases.push(cb);
+    });
+    boite.appendChild(chips);
+
+    const erreur = para("", "muted");
+    erreur.style.color = "#a00"; erreur.style.fontWeight = "600";
+    boite.appendChild(erreur);
+
+    const enreg = document.createElement("button");
+    enreg.type = "button"; enreg.className = "primary"; enreg.textContent = "Enregistrer";
+    enreg.style.marginTop = "14px";
+    enreg.addEventListener("click", async () => {
+      const pseudo = pseudoIn.value.trim();
+      if (!pseudo) { erreur.textContent = "Le pseudo est obligatoire."; pseudoIn.focus(); return; }
+      const trouble = cases.filter(c => c.checked).map(c => c.value);
+      const prenom = prenomIn.value.trim() || null;
+      enreg.disabled = true; erreur.style.color = "#5a2a55"; erreur.textContent = "Enregistrement…";
+      try {
+        const { error } = await window.sbClient.from("profils").upsert({
+          user_id: uid, pseudo: pseudo, prenom_appel: prenom, avatar: data.avatar, trouble: trouble, maj: new Date().toISOString()
+        });
+        if (error) throw error;
+        profil = { pseudo: pseudo, prenom_appel: prenom, avatar: data.avatar, trouble: trouble };
+        appliquer();
+        fermer();
+      } catch (e) {
+        erreur.style.color = "#a00";
+        erreur.textContent = "Impossible d'enregistrer : " + ((e && e.message) || "erreur inconnue");
+        enreg.disabled = false;
+      }
+    });
+    boite.appendChild(enreg);
+    if (!accueil) {
+      const annuler = document.createElement("button");
+      annuler.type = "button"; annuler.textContent = "Annuler";
+      annuler.style.marginTop = "14px"; annuler.style.marginLeft = "8px";
+      annuler.addEventListener("click", () => ouvrirFiche());
+      boite.appendChild(annuler);
+    }
+  }
+
+  function exporter() {
+    const donnees = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.endsWith("-beta")) continue;
+      const v = localStorage.getItem(k);
+      try { donnees[k] = JSON.parse(v); } catch (e) { donnees[k] = v; }
+    }
+    const contenu = {
+      exporte_le: new Date().toISOString(),
+      profil: profil ? { pseudo: profil.pseudo, prenom_appel: profil.prenom_appel, avatar: profil.avatar, trouble: profil.trouble } : null,
+      donnees: donnees
+    };
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(contenu, null, 2)], { type: "application/json" }));
+    a.download = "differents-export-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  async function supprimerTout() {
+    const sb = window.sbClient;
+    for (const t of ["donnees", "rappels", "abonnements", "profils"]) {
+      const { error } = await sb.from(t).delete().eq("user_id", uid);
+      if (error) throw new Error(t + " : " + error.message);
+    }
+    window.effacementEnCours = true;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && (k.endsWith("-beta") || k === "sync-file-attente")) localStorage.removeItem(k);
+    }
+    await sb.auth.signOut();
+    location.reload();
+  }
+
+  function ouvrirFiche() {
+    const boite = ouvrir(true);
+    boite.replaceChildren();
+    const haut = document.createElement("div");
+    haut.style.cssText = "display:flex;align-items:center;gap:14px";
+    const grand = document.createElement("span");
+    grand.style.cssText = "width:88px;height:88px;min-width:88px;border-radius:50%;background:#fff;overflow:hidden;display:flex;align-items:center;justify-content:center;border:2px solid var(--orchid)";
+    grand.appendChild(avatarEl(profil.avatar, profil.pseudo));
+    const infos = document.createElement("div");
+    const nom = document.createElement("h2"); nom.textContent = profil.pseudo; nom.style.margin = "0";
+    infos.appendChild(nom);
+    if (profil.prenom_appel) infos.appendChild(para("On t'appelle « " + profil.prenom_appel + " »"));
+    infos.appendChild(para("Trouble : " + (profil.trouble && profil.trouble.length ? profil.trouble.join(", ") : "non renseigné")));
+    haut.append(grand, infos);
+    boite.appendChild(haut);
+
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;flex-direction:column;gap:8px;margin-top:18px";
+    const modifier = document.createElement("button");
+    modifier.type = "button"; modifier.textContent = "Modifier ma fiche";
+    modifier.addEventListener("click", () => formulaire(boite, profil, false));
+    const export_ = document.createElement("button");
+    export_.type = "button"; export_.textContent = "Exporter mes données (fichier)";
+    export_.addEventListener("click", exporter);
+    const msg = para("");
+    msg.style.color = "#a00";
+    const supp = document.createElement("button");
+    supp.type = "button"; supp.textContent = "Supprimer mon compte et mes données";
+    let attente = false;
+    supp.addEventListener("click", async () => {
+      if (!attente) {
+        attente = true;
+        supp.textContent = "Appuie encore pour tout supprimer";
+        msg.textContent = "Tes données de l'app et ta fiche seront effacées. C'est irréversible.";
+        return;
+      }
+      supp.disabled = true; supp.textContent = "Suppression…"; msg.textContent = "";
+      try { await supprimerTout(); }
+      catch (e) {
+        supp.disabled = false; attente = false;
+        supp.textContent = "Supprimer mon compte et mes données";
+        msg.textContent = "Échec : " + ((e && e.message) || "erreur inconnue");
+      }
+    });
+    const fermerBtn = document.createElement("button");
+    fermerBtn.type = "button"; fermerBtn.textContent = "Fermer";
+    fermerBtn.addEventListener("click", fermer);
+    actions.append(modifier, export_, msg, supp, fermerBtn);
+    boite.appendChild(actions);
+  }
+
+  function ouvrirAccueil() {
+    formulaire(ouvrir(false), null, true);
+  }
+
+  function construire() {
+    rangee = document.createElement("div");
+    rangee.hidden = true;
+    rangee.style.cssText = "display:flex;align-items:center;gap:12px;margin:10px 0 0";
+    boutonProfil = document.createElement("button");
+    boutonProfil.type = "button";
+    boutonProfil.style.cssText = "width:52px;height:52px;min-height:52px;padding:0;border-radius:50%;overflow:hidden;background:#fff;border:2px solid var(--orchid);flex:0 0 auto";
+    boutonProfil.addEventListener("click", ouvrirFiche);
+    salut = document.createElement("p");
+    salut.style.cssText = "margin:0;font-weight:600";
+    rangee.append(boutonProfil, salut);
+    const h1 = document.querySelector("h1.titre-app");
+    if (h1) h1.parentNode.insertBefore(rangee, h1);
+    else document.querySelector("main").prepend(rangee);
+  }
+
+  window.profilDemarrer = async function () {
+    try {
+      const { data: s } = await window.sbClient.auth.getSession();
+      if (!s || !s.session) return;
+      uid = s.session.user.id;
+      construire();
+      const { data, error } = await window.sbClient.from("profils").select("pseudo,prenom_appel,avatar,trouble").maybeSingle();
+      if (error) { console.warn("Profil indisponible :", error); return; }
+      if (!data) { ouvrirAccueil(); return; }
+      profil = data;
+      if (!Array.isArray(profil.trouble)) profil.trouble = [];
+      appliquer();
+    } catch (e) { console.warn("Profil indisponible :", e); }
+  };
+})();
 </script>
 <script>
 /* ===== Rappels (notifications) ===== */
