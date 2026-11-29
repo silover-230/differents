@@ -665,11 +665,11 @@
       <p class="muted" style="margin:10px 0 6px">Signes associés</p>
       <div class="opts" id="q-signes"></div>
       <p class="muted" id="q-alerte" hidden style="margin-top:10px"></p>
-      <div id="analyse-corps" class="muted" style="margin-top:10px;line-height:1.5"></div>
     </div>
     <div class="panel p-lav">
       <h2>Historique</h2>
       <ul class="hist muted" id="hist-corps"></ul>
+      <div id="analyse-corps" class="muted" style="margin-top:10px;line-height:1.5"></div>
     </div>
     <p class="muted">Ce suivi ne pose aucun diagnostic. Si une douleur est forte, inhabituelle ou qui dure, parle-en à un médecin.</p>
   </section>
@@ -1791,6 +1791,8 @@ const ORGANES_PROFONDS = {
 
 let vueCorps = "devant";
 let pts = []; // { id, vue, x, y, niveau }
+// Point en attente : enregistré d'abord, il n'entre dans l'historique qu'après les réponses aux questions
+let pointEnAttente = null;
 let nextPtId = 1;
 let glisse = null;
 const corpsSvg = document.getElementById("corps-svg");
@@ -2030,12 +2032,6 @@ function renderHistCorps() {
       r.textContent = t;
       li.appendChild(r);
     });
-    if (e.analyse) {
-      const a = document.createElement("div");
-      a.style.marginTop = "6px";
-      a.textContent = e.analyse;
-      li.appendChild(a);
-    }
     h.appendChild(li);
   });
 }
@@ -2060,7 +2056,7 @@ function analyserDouleur(e) {
   }
 
   if (profond) {
-    const organes = [...new Set((e.points || []).map(p => ORGANES_PROFONDS[p.zone]).filter(Boolean))];
+    const organes = [...new Set((e.points || []).flatMap(p => p.organes || []))];
     if (organes.length) phrases.push("Située en profondeur, la douleur pourrait venir de l'un de ces endroits à l'intérieur du corps : " + organes.join(" ; ") + ".");
     if ((e.points || []).some(p => /poitrine|cœur|épaule gauche/i.test(p.zone))) {
       phrases.push("Une douleur profonde dans la poitrine, ou qui part vers l'épaule gauche, doit être évaluée rapidement par un médecin. En cas de douleur intense, appelle le 15.");
@@ -2106,32 +2102,84 @@ function analyserDouleur(e) {
   return phrases.join(" ");
 }
 
+
+// Structures possibles selon l'endroit exact du point sur le schéma (coordonnées x, y).
+// Repérage approximatif d'après le dessin, pas une carte anatomique exacte.
+function organesAuPoint(x, y, vue) {
+  const cote = x < 100 ? "droit" : "gauche";
+  const centre = Math.abs(x - 100) <= 8;
+  if (vue === "dos") {
+    if (y < 120) return ["la nuque ou les vertèbres du cou"];
+    if (y < 150) return centre ? ["la colonne vertébrale (partie haute du dos)"] : ["les poumons ou la cage thoracique (côté " + cote + ")"];
+    if (y < 185) return centre ? ["la colonne vertébrale"] : (cote === "droit" ? ["le rein droit", "le foie (côté droit, plus en avant)"] : ["le rein gauche", "la rate ou le côlon (côté gauche)"]);
+    if (y < 215) return centre ? ["les vertèbres lombaires", "le côlon ou les organes du bassin (plus en avant)"] : ["le nerf sciatique ou les muscles des fesses (côté " + cote + ")"];
+    return ["l'articulation de la hanche ou les muscles des fesses"];
+  }
+  if (y < 95) return ["le cerveau ou les sinus"];
+  if (y < 118) return ["la mâchoire, les dents ou la gorge"];
+  if (y < 135) return centre ? ["la gorge, la trachée ou la thyroïde"] : ["l'articulation de l'épaule (la douleur peut aussi venir du " + (cote === "droit" ? "foie" : "cœur") + ")"];
+  if (y < 168) {
+    if (centre) return ["le centre de la poitrine : l'œsophage, la trachée ou le cœur"];
+    return cote === "droit" ? ["le poumon droit, la plèvre"] : ["le cœur (côté gauche) ou le poumon gauche"];
+  }
+  if (y < 182) return cote === "droit" ? ["le foie, la vésicule biliaire"] : ["l'estomac ou la rate"];
+  if (y < 200) return centre ? ["l'intestin grêle"] : (cote === "droit" ? ["le côlon ascendant", "le rein droit (plus en arrière)"] : ["le côlon descendant", "le rein gauche (plus en arrière)"]);
+  if (y < 220) return centre ? ["la vessie (bas du ventre)", "l'utérus ou la prostate, selon le cas"] : ["l'ovaire, l'utérus ou les trompes (côté " + cote + ")", "le côlon"];
+  return ["l'articulation de la hanche ou le haut de la cuisse"];
+}
+
+// Enregistrement d'un point : il reste en attente, et les questions s'affichent
 document.getElementById("corps-save").addEventListener("click", () => {
   const msg = document.getElementById("msg-corps");
   const visibles = pts.filter(p => p.vue === vueCorps);
   if (!visibles.length) { msg.textContent = "Pose au moins un point."; return; }
-  const entry = {
+  pointEnAttente = {
     date: new Date().toISOString(),
-    ...reponsesDouleur(),
     vue: vueCorps,
-    points: visibles.map(p => ({ zone: repereProche(p.x, p.y), niveau: NIVEAUX[p.niveau].nom, x: p.x, y: p.y }))
+    points: visibles.map(p => ({ zone: repereProche(p.x, p.y), niveau: NIVEAUX[p.niveau].nom, x: p.x, y: p.y, organes: organesAuPoint(p.x, p.y, vueCorps) }))
   };
-  entry.analyse = analyserDouleur(entry);
-  document.getElementById("analyse-corps").textContent = entry.analyse;
-  const list = loadKey(KEY_CORPS);
-  list.push(entry);
-  msg.textContent = persistKey(KEY_CORPS, list) ? "Point enregistré." : "Impossible d'enregistrer ici.";
-  // Les réponses sont aussi ajoutées au bilan de la douleur, avec la même date que le point
-  const rep = reponsesDouleur();
-  const ontDesReponses = rep.type || rep.duree || rep.frequence || rep.profondeur || rep.impact || rep.intensite !== null || rep.aggrave || rep.signes.length;
-  if (ontDesReponses) {
-    const d = loadKey(KEY_DOULEUR);
-    d.push({ date: entry.date, type: rep.type, profondeur: rep.profondeur, duree: rep.duree, frequence: rep.frequence, intensite: rep.intensite, aggrave: rep.aggrave, impact: rep.impact, signes: rep.signes });
-    persistKey(KEY_DOULEUR, d);
-  }
+  msg.textContent = "Point noté. Réponds aux questions pour l'enregistrer dans l'historique.";
   resetQuestionsDouleur();
-  renderHistCorps();
+  majQuestionsDouleur();
 });
+
+// Fin des questions : le point et ses réponses entrent dans l'historique, puis le bilan s'affiche dessous
+async function terminerPoint() {
+  if (!pointEnAttente) return;
+  const rep = reponsesDouleur();
+  const entry = { ...pointEnAttente, ...rep };
+  const liste = loadKey(KEY_CORPS);
+  liste.push(entry);
+  persistKey(KEY_CORPS, liste);
+  const d = loadKey(KEY_DOULEUR);
+  d.push({ date: entry.date, type: rep.type, profondeur: rep.profondeur, duree: rep.duree, frequence: rep.frequence, intensite: rep.intensite, aggrave: rep.aggrave, impact: rep.impact, signes: rep.signes });
+  persistKey(KEY_DOULEUR, d);
+  pointEnAttente = null;
+  resetQuestionsDouleur();
+  majQuestionsDouleur();
+  renderHistCorps();
+  await afficherBilanDouleur(entry);
+}
+
+// Bilan écrit par l'IA (fonction Supabase « bilan-douleur »). Si l'IA ne répond pas, on garde l'analyse locale.
+async function afficherBilanDouleur(entry) {
+  const out = document.getElementById("analyse-corps");
+  out.textContent = "Je prépare le bilan…";
+  let texte = null;
+  try {
+    const { data: sess } = await window.sbClient.auth.getSession();
+    if (sess && sess.session) {
+      const { data, error } = await window.sbClient.functions.invoke("bilan-douleur", {
+        body: {
+          points: entry.points,
+          reponses: { type: entry.type, profondeur: entry.profondeur, duree: entry.duree, frequence: entry.frequence, intensite: entry.intensite, aggrave: entry.aggrave, impact: entry.impact, signes: entry.signes }
+        }
+      });
+      if (!error && data && data.bilan) texte = data.bilan;
+    }
+  } catch (e) { /* on passe à l'analyse locale */ }
+  out.textContent = texte || (analyserDouleur(entry) + " (bilan local : l'IA n'a pas répondu)");
+}
 document.getElementById("corps-clear").addEventListener("click", () => {
   pts = pts.filter(p => p.vue !== vueCorps);
   renderPoints();
@@ -3006,11 +3054,8 @@ function etapesDouleur() {
 function majQuestionsDouleur() {
   const el = document.getElementById("carte-douleur");
   if (!el) return;
-  const visible = pts.some(p => p.vue === vueCorps);
-  el.style.display = visible ? "" : "none";
-  // Le point ne s'enregistre qu'avec ses réponses : on passe par « Terminer et enregistrer »
-  const save = document.getElementById("corps-save");
-  if (save) save.style.display = visible ? "none" : "";
+  // Les questions apparaissent une fois le point enregistré (point en attente)
+  el.style.display = pointEnAttente ? "" : "none";
 }
 // Après un enregistrement de point, les réponses repartent à zéro pour le point suivant
 function resetQuestionsDouleur() {
@@ -3055,7 +3100,7 @@ function finDouleur(r) {
     a.textContent = "Si la douleur est forte, apparaît après un choc, ou s'accompagne de fièvre, de gonflement ou de rougeur, parle-en à un médecin rapidement.";
     el.appendChild(a);
   }
-  el.appendChild(bouton("Terminer et enregistrer", "primary", () => document.getElementById("corps-save").click()));
+  el.appendChild(bouton("Terminer et enregistrer", "primary", () => terminerPoint()));
 }
 
 lancerQuestions(document.getElementById("carte-sommeil"), etapesSommeil(), finSommeil);
