@@ -686,6 +686,7 @@
       <div class="opts" id="eau-rapides" style="margin-top:10px"></div>
       <p><button type="button" id="eau-annuler">Annuler le dernier ajout</button></p>
       <p class="muted" id="eau-bilan-jour"></p>
+      <div id="eau-semaine" class="muted" style="margin-top:10px"></div>
     </div>
     <div class="panel p-lime">
       <h2>Mon repère</h2>
@@ -2237,6 +2238,7 @@ renderRoutines();
 /* ---------- Eau ---------- */
 const KEY_EAU = "eau-beta";
 const KEY_EAU_CONF = "eau-config-beta";
+const KEY_EAU_BILANS = "eau-bilans-beta"; // un bilan par jour : total final, objectif du jour
 const EAU_RAPIDES = [100, 200, 250, 500];
 function loadEauConf() {
   const defaut = { objectif: 2000, rappelActif: false, intervalle: 60 };
@@ -2268,7 +2270,54 @@ function annulerDernierEau() {
   if (i >= 0) { l.splice(i, 1); persistKey(KEY_EAU, l); }
   renderEau();
 }
+// Date au format AAAA-MM-JJ (heure de Paris de l'appareil)
+function cleJour(d) {
+  const p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+// Bilan par jour : le total du jour est mis à jour à chaque ajout, puis figé quand le jour est passé.
+function enregistrerBilanEau() {
+  const parJour = {};
+  loadKey(KEY_EAU).forEach(e => {
+    const k = cleJour(new Date(e.date));
+    parJour[k] = (parJour[k] || 0) + e.ml;
+  });
+  const avant = loadKey(KEY_EAU_BILANS);
+  const bilans = avant.slice();
+  const auj = cleJour(new Date());
+  if (!parJour[auj]) {
+    const i = bilans.findIndex(b => b.jour === auj);
+    if (i >= 0) bilans.splice(i, 1);
+  }
+  Object.keys(parJour).forEach(k => {
+    const i = bilans.findIndex(b => b.jour === k);
+    if (k === auj) {
+      if (i >= 0) { bilans[i].ml = parJour[k]; bilans[i].objectif = eauConf.objectif; }
+      else bilans.push({ jour: k, ml: parJour[k], objectif: eauConf.objectif });
+    } else if (i < 0) {
+      bilans.push({ jour: k, ml: parJour[k], objectif: eauConf.objectif });
+    }
+  });
+  if (JSON.stringify(bilans) !== JSON.stringify(avant)) persistKey(KEY_EAU_BILANS, bilans);
+}
+// Moyenne des 7 derniers jours, et le détail de chaque jour noté
+function renderEauSemaine() {
+  const out = document.getElementById("eau-semaine");
+  if (!out) return;
+  out.innerHTML = "";
+  const limite = Date.now() - 7 * 86400000;
+  const recents = loadKey(KEY_EAU_BILANS).filter(b => new Date(b.jour + "T12:00:00").getTime() >= limite);
+  if (!recents.length) { ajouterLigne(out, "Pas encore de jour noté cette semaine."); return; }
+  const moyenne = Math.round(recents.reduce((s, b) => s + b.ml, 0) / recents.length);
+  ajouterLigne(out, "Moyenne sur les 7 derniers jours : " + formatMl(moyenne) + " par jour (" + recents.length + " jour(s) noté(s)).");
+  recents.slice().sort((a, b) => (a.jour < b.jour ? 1 : -1)).forEach(b => {
+    const nom = new Date(b.jour + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+    ajouterLigne(out, nom + " : " + formatMl(b.ml) + (b.ml >= b.objectif ? " · objectif atteint" : ""));
+  });
+}
 function renderEau() {
+  enregistrerBilanEau();
+  renderEauSemaine();
   const list = eauDuJour();
   const total = list.reduce((s, e) => s + e.ml, 0);
   const obj = eauConf.objectif;
@@ -2950,7 +2999,7 @@ document.getElementById("reinitialiser").addEventListener("click", () => {
     b.textContent = "Appuie encore pour tout effacer";
     return;
   }
-  ["checkin-beta", "sommeil-beta", "routines-beta", "routines-historique-beta", "corps-beta", "douleurs-beta", "eau-beta", "eau-valide-beta", "vessie-beta", "rappels-envoyes-beta"]
+  ["checkin-beta", "sommeil-beta", "routines-beta", "routines-historique-beta", "corps-beta", "douleurs-beta", "eau-beta", "eau-bilans-beta", "eau-valide-beta", "vessie-beta", "rappels-envoyes-beta"]
     .forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
   resetEnAttente = false;
   b.textContent = "Données effacées : recharge la page";
