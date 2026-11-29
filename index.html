@@ -3124,7 +3124,7 @@ document.getElementById("reinitialiser").addEventListener("click", () => {
     b.textContent = "Appuie encore pour tout effacer";
     return;
   }
-  ["checkin-beta", "sommeil-beta", "routines-beta", "routines-historique-beta", "corps-beta", "douleurs-beta", "eau-beta", "eau-bilans-beta", "eau-valide-beta", "vessie-beta", "rappels-envoyes-beta"]
+  ["checkin-beta", "sommeil-beta", "routines-historique-beta", "corps-beta", "douleurs-beta", "eau-beta", "eau-bilans-beta", "eau-valide-beta", "vessie-beta"]
     .forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
   resetEnAttente = false;
   b.textContent = "Données effacées : recharge la page";
