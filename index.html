@@ -491,6 +491,7 @@
         <button type="button" id="t2-ajouter">Ajouter</button>
       </div>
       <ul id="t2-liste" style="list-style:none;padding:0;margin:0"></ul>
+      <div id="t2-decoupe" style="margin-top:12px"></div>
     </div>
   </section>
 
@@ -3026,6 +3027,7 @@ function renderTodoListe() {
       li.appendChild(bouton("↑", "", () => deplacerTodo(i, -1)));
       li.appendChild(bouton("↓", "", () => deplacerTodo(i, 1)));
     }
+    li.appendChild(bouton("Découper", "", () => decouperTache(t, c)));
     li.appendChild(bouton("Supprimer", "", () => {
       const x = loadKey(c.cle);
       x.splice(i, 1);
@@ -3034,6 +3036,43 @@ function renderTodoListe() {
     }));
     ul.appendChild(li);
   });
+}
+// Découpe une tâche en petites étapes (IA, via la fonction Supabase « decouper-tache »)
+async function decouperTache(t, c) {
+  const zone = document.getElementById("t2-decoupe");
+  zone.innerHTML = "";
+  const info = document.createElement("p");
+  info.className = "muted";
+  info.textContent = "Je découpe « " + t.texte + " »…";
+  zone.appendChild(info);
+  try {
+    const { data: sess } = await window.sbClient.auth.getSession();
+    if (!sess || !sess.session) { info.textContent = "Connecte-toi à ton compte sur cet appareil pour utiliser cette fonction."; return; }
+    const { data, error } = await window.sbClient.functions.invoke("decouper-tache", { body: { tache: t.texte } });
+    if (error) throw error;
+    const etapes = data && Array.isArray(data.etapes) ? data.etapes : [];
+    if (!etapes.length) { info.textContent = "Pas de découpage pour l'instant. Réessaie dans un moment."; return; }
+    zone.innerHTML = "";
+    const titre = document.createElement("p");
+    titre.textContent = "Étapes proposées pour « " + t.texte + " » :";
+    zone.appendChild(titre);
+    const ol = document.createElement("ol");
+    etapes.forEach(e => {
+      const li = document.createElement("li");
+      li.textContent = e;
+      ol.appendChild(li);
+    });
+    zone.appendChild(ol);
+    zone.appendChild(bouton("Ajouter ces étapes à la liste", "primary", () => {
+      const x = loadKey(c.cle);
+      etapes.forEach(e => x.push({ texte: e, fait: false }));
+      persistKey(c.cle, x);
+      zone.innerHTML = "";
+      renderTodoListe();
+    }));
+  } catch (e) {
+    info.textContent = "Je n'ai pas pu découper la tâche : " + ((e && e.message) || "erreur inconnue") + ".";
+  }
 }
 function ajouterTache() {
   const inp = document.getElementById("t2-nouveau");
