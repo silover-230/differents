@@ -423,6 +423,19 @@
   <section data-section="sommeil" hidden>
     <div class="panel p-peri" id="carte-sommeil"></div>
     <div class="panel p-lav">
+      <h2>Cette semaine</h2>
+      <div id="sommeil-semaine" class="muted"></div>
+    </div>
+    <div class="panel p-peri" id="sommeil-gestes-panel" hidden>
+      <h2>Pour la prochaine nuit</h2>
+      <ul class="hist muted" id="sommeil-gestes"></ul>
+    </div>
+    <div class="panel p-lav">
+      <h2>Comprendre pourquoi je dors mal</h2>
+      <button type="button" id="btn-comprendre">Voir les liens avec mes journées</button>
+      <div id="sommeil-comprendre" class="muted" style="margin-top:10px"></div>
+    </div>
+    <div class="panel p-lav">
       <h2>Historique des nuits</h2>
       <ul class="hist muted" id="hist-sleep-n"></ul>
     </div>
@@ -877,6 +890,7 @@ function show(name) {
   if (name === "bilan") renderBilan();
   if (name === "routines") voirListeRoutines();
   if (name === "hydratation") renderEau();
+  if (name === "sommeil") renderSommeilBilan();
 }
 document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => show(t.dataset.tab)));
 
@@ -1033,6 +1047,108 @@ function updateDuree() {
 }
 ["coucher", "lever", "latence"].forEach(id =>
   document.getElementById(id).addEventListener("input", updateDuree));
+
+/* ---------- Bilan du sommeil : semaine, liens avec les journées, gestes ---------- */
+const SOMMEIL_CIBLE_MIN = 420; // 7 h : repère pour une nuit « courte »
+const GESTES = [
+  "Couche-toi et lève-toi à peu près aux mêmes heures, même le week-end.",
+  "Éteins les écrans une demi-heure avant de dormir.",
+  "Garde la chambre sombre et pas trop chaude.",
+  "Limite le café l'après-midi.",
+  "Finis le dîner suffisamment tôt avant le coucher."
+];
+function dureeEstimee(e) {
+  return Math.max(0, e.dureeMin - (e.latence || 0) - (e.reveils || []).reduce((s, r) => s + (r.duree || 0), 0));
+}
+function jourDe(dateIso) { return new Date(dateIso).toDateString(); }
+function veilleDe(dateIso) {
+  const d = new Date(dateIso);
+  d.setDate(d.getDate() - 1);
+  return d.toDateString();
+}
+function estMauvaiseNuit(e) {
+  return dureeEstimee(e) < SOMMEIL_CIBLE_MIN || ["Peu reposé·e", "Pas du tout"].includes(e.recup) || (e.reveils || []).length >= 2;
+}
+function ajouterLigne(parent, texte) {
+  const p = document.createElement("p");
+  p.style.margin = "0 0 6px";
+  p.textContent = texte;
+  parent.appendChild(p);
+}
+function renderSommeilSemaine() {
+  const out = document.getElementById("sommeil-semaine");
+  out.innerHTML = "";
+  const limite = Date.now() - 7 * 86400000;
+  const nuits = loadKey(KEY_SLEEP).filter(e => new Date(e.date).getTime() >= limite);
+  if (!nuits.length) { ajouterLigne(out, "Pas encore de nuit enregistrée sur les 7 derniers jours."); return; }
+  const total = nuits.reduce((s, e) => s + dureeEstimee(e), 0);
+  ajouterLigne(out, "Nuits enregistrées sur 7 jours : " + nuits.length + ".");
+  ajouterLigne(out, "Moyenne par nuit (sommeil estimé) : " + formatDuree(Math.round(total / nuits.length)) + ".");
+  ajouterLigne(out, "Total de sommeil estimé sur la semaine : " + formatDuree(total) + ".");
+}
+function facteursDe(checks) {
+  const f = new Set();
+  checks.forEach(c => {
+    if (c.ressenti) f.add("ressenti : " + c.ressenti);
+    if (c.batterie && c.batterie.label) f.add("batterie : " + c.batterie.label);
+    (c.raisons || []).forEach(r => f.add("raison : " + r));
+  });
+  return f;
+}
+function renderSommeilComprendre() {
+  const out = document.getElementById("sommeil-comprendre");
+  out.innerHTML = "";
+  const checks = loadKey(KEY);
+  // Pour chaque nuit, on regarde les journées notées la veille
+  const paires = loadKey(KEY_SLEEP).map(e => {
+    const veille = checks.filter(c => jourDe(c.date) === veilleDe(e.date));
+    return { duree: dureeEstimee(e), facteurs: facteursDe(veille), notee: veille.length > 0 };
+  }).filter(p => p.notee);
+  const courtes = paires.filter(p => p.duree < SOMMEIL_CIBLE_MIN);
+  const autres = paires.filter(p => p.duree >= SOMMEIL_CIBLE_MIN);
+  if (paires.length < 5 || courtes.length < 2 || autres.length < 2) {
+    ajouterLigne(out, "Pas encore assez de nuits à comparer. Il faut au moins 5 nuits dont la journée précédente a été notée dans le suivi des émotions, dont 2 nuits courtes.");
+    return;
+  }
+  const tous = new Set();
+  paires.forEach(p => p.facteurs.forEach(f => tous.add(f)));
+  const ecarts = [];
+  tous.forEach(f => {
+    const nC = courtes.filter(p => p.facteurs.has(f)).length;
+    const nA = autres.filter(p => p.facteurs.has(f)).length;
+    const pC = nC / courtes.length, pA = nA / autres.length;
+    if (nC >= 2 && pC - pA >= 0.3) ecarts.push({ f: f, nC: nC, nA: nA, ecart: pC - pA });
+  });
+  ecarts.sort((a, b) => b.ecart - a.ecart);
+  if (!ecarts.length) {
+    ajouterLigne(out, "Aucun lien net pour l'instant entre une journée notée et une nuit courte.");
+  } else {
+    ecarts.slice(0, 3).forEach(e => {
+      ajouterLigne(out, "Les nuits courtes suivent plus souvent une journée où « " + e.f + " » est noté : " +
+        e.nC + " nuit(s) courte(s) sur " + courtes.length + ", contre " + e.nA + " nuit(s) sur " + autres.length + " pour les autres nuits.");
+    });
+  }
+  ajouterLigne(out, "C'est une observation sur tes notes, pas une cause prouvée. Plus tu notes régulièrement, plus c'est fiable.");
+}
+function renderSommeilGestes() {
+  const panel = document.getElementById("sommeil-gestes-panel");
+  const ul = document.getElementById("sommeil-gestes");
+  const nuits = loadKey(KEY_SLEEP);
+  const derniere = nuits[nuits.length - 1];
+  ul.innerHTML = "";
+  if (!derniere || !estMauvaiseNuit(derniere)) { panel.hidden = true; return; }
+  panel.hidden = false;
+  GESTES.forEach(g => {
+    const li = document.createElement("li");
+    li.textContent = g;
+    ul.appendChild(li);
+  });
+}
+function renderSommeilBilan() {
+  renderSommeilSemaine();
+  renderSommeilGestes();
+}
+document.getElementById("btn-comprendre").addEventListener("click", renderSommeilComprendre);
 
 function renderSleepHist() {
   const h = document.getElementById("hist-sleep");
@@ -2603,6 +2719,7 @@ function finSommeil(r) {
   const l = loadKey(KEY_SLEEP);
   l.push(entry);
   persistKey(KEY_SLEEP, l);
+  renderSommeilBilan();
   el.innerHTML = "";
   animerCarte(el);
   const h = document.createElement("h2");
