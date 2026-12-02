@@ -3352,14 +3352,24 @@ function ouvrirRappelTodo(i, li) {
   const bloc = document.createElement("li");
   bloc.className = "rappel-todo";
   bloc.style.cssText = "list-style:none;background:rgba(255,255,255,.7);border-radius:14px;padding:10px;margin:0 0 10px";
-  const lab = document.createElement("label");
-  lab.textContent = "Me le rappeler le";
-  const champ = document.createElement("input");
-  champ.type = "datetime-local";
-  champ.style.cssText = "width:100%;padding:10px;border-radius:10px;border:1px solid rgba(58,21,56,.35);margin:6px 0 10px;font:inherit;background:rgba(255,255,255,.8);color:var(--ink)";
+  // Date et heure dans deux champs séparés : sur iPhone, un seul champ date + heure ne laisse pas toujours changer l'heure
+  const styleChamp = "width:100%;padding:10px;border-radius:10px;border:1px solid rgba(58,21,56,.35);margin:6px 0 10px;font:inherit;background:rgba(255,255,255,.8);color:var(--ink);box-sizing:border-box";
   const defaut = t.rappel && t.rappel.heure ? new Date(t.rappel.heure) : new Date(Date.now() + 3600000);
-  champ.value = versChampDate(defaut);
-  lab.appendChild(champ);
+  const valeur = versChampDate(defaut);
+  const lab = document.createElement("label");
+  lab.textContent = "Le jour";
+  const champJour = document.createElement("input");
+  champJour.type = "date";
+  champJour.style.cssText = styleChamp;
+  champJour.value = valeur.slice(0, 10);
+  lab.appendChild(champJour);
+  const labH = document.createElement("label");
+  labH.textContent = "À quelle heure";
+  const champHeure = document.createElement("input");
+  champHeure.type = "time";
+  champHeure.style.cssText = styleChamp;
+  champHeure.value = valeur.slice(11, 16);
+  labH.appendChild(champHeure);
   const rel = document.createElement("label");
   rel.className = "chip";
   const cb = document.createElement("input");
@@ -3373,8 +3383,8 @@ function ouvrirRappelTodo(i, li) {
   actions.className = "opts";
   actions.style.marginTop = "8px";
   actions.appendChild(bouton("Enregistrer le rappel", "primary", () => {
-    if (!champ.value) { msg.textContent = "Choisis une date et une heure."; return; }
-    const quand = new Date(champ.value);
+    if (!champJour.value || !champHeure.value) { msg.textContent = "Choisis un jour et une heure."; return; }
+    const quand = new Date(champJour.value + "T" + champHeure.value);
     if (isNaN(quand.getTime())) { msg.textContent = "Cette heure n'est pas valide."; return; }
     const y = loadKey(KEY_TODO);
     if (!y[i]) return;
@@ -3389,7 +3399,7 @@ function ouvrirRappelTodo(i, li) {
     renderTodoListe();
   }));
   actions.appendChild(bouton("Annuler", "", () => bloc.remove()));
-  bloc.append(lab, rel, actions, msg);
+  bloc.append(lab, labH, rel, actions, msg);
   li.after(bloc);
 }
 function verifierRappelsTodo() {
