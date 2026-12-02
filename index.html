@@ -3296,29 +3296,43 @@ function renderTodoListe() {
     span.style.flex = "1";
     span.textContent = (todoCat === "devoirs" ? (i + 1) + ". " : "") + t.texte;
     if (t.fait) { span.style.textDecoration = "line-through"; span.style.opacity = ".6"; }
+    span.style.minWidth = "0";
+    span.style.overflowWrap = "anywhere";
     li.append(cb, span);
-    if (todoCat === "devoirs") {
-      li.appendChild(bouton("↑", "", () => deplacerTodo(i, -1)));
-      li.appendChild(bouton("↓", "", () => deplacerTodo(i, 1)));
+    if (todoCat === "journee" && t.rappel && t.rappel.heure && !t.fait) {
+      const info = document.createElement("span");
+      info.className = "muted";
+      info.style.fontSize = ".8rem";
+      info.textContent = "🔔 " + new Date(t.rappel.heure).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }) + (t.rappel.relance ? " · relance 30 min" : "");
+      span.appendChild(document.createElement("br"));
+      span.appendChild(info);
     }
-    if (todoCat === "journee") {
-      if (t.rappel && t.rappel.heure && !t.fait) {
-        const info = document.createElement("span");
-        info.className = "muted";
-        info.style.fontSize = ".8rem";
-        info.textContent = "🔔 " + new Date(t.rappel.heure).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }) + (t.rappel.relance ? " · relance 30 min" : "");
-        span.appendChild(document.createElement("br"));
-        span.appendChild(info);
+    // Un seul bouton « ⋯ » : il ouvre les actions sous la ligne, pour que tout tienne sur un petit écran
+    const plus = bouton("⋯", "", () => {
+      const suivant = li.nextElementSibling;
+      const dejaOuvert = suivant && suivant.classList.contains("actions-todo");
+      document.querySelectorAll(".actions-todo, .rappel-todo").forEach(n => n.remove());
+      if (dejaOuvert) return;
+      const rang = document.createElement("li");
+      rang.className = "actions-todo";
+      rang.style.cssText = "list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px 32px";
+      if (todoCat === "devoirs") {
+        rang.appendChild(bouton("↑ Monter", "", () => deplacerTodo(i, -1)));
+        rang.appendChild(bouton("↓ Descendre", "", () => deplacerTodo(i, 1)));
       }
-      li.appendChild(bouton(t.rappel ? "🔔 Rappel" : "Rappel", "", () => ouvrirRappelTodo(i, li)));
-    }
-    li.appendChild(bouton("Découper", "", () => decouperTache(t, c)));
-    li.appendChild(bouton("Supprimer", "", () => {
-      const x = loadKey(c.cle);
-      x.splice(i, 1);
-      persistKey(c.cle, x);
-      renderTodoListe();
-    }));
+      if (todoCat === "journee") rang.appendChild(bouton(t.rappel ? "🔔 Rappel" : "Rappel", "", () => ouvrirRappelTodo(i, rang)));
+      rang.appendChild(bouton("Découper", "", () => { rang.remove(); decouperTache(t, c); }));
+      rang.appendChild(bouton("Supprimer", "", () => {
+        const x = loadKey(c.cle);
+        x.splice(i, 1);
+        persistKey(c.cle, x);
+        renderTodoListe();
+      }));
+      li.after(rang);
+    });
+    plus.setAttribute("aria-label", "Actions pour " + t.texte);
+    plus.style.cssText = "min-width:44px;padding:6px 10px;font-size:1.2rem;line-height:1;flex:0 0 auto";
+    li.appendChild(plus);
     ul.appendChild(li);
   });
 }
