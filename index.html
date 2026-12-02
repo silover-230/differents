@@ -707,7 +707,7 @@
           <option value="90">1 h 30</option>
         </select>
       </label>
-      <p class="muted">Entre 9 h et 20 h. Le rappel s'affiche dans l'app tant qu'elle est ouverte.</p>
+      <p class="muted">Entre 9 h et 20 h, en notification sur ton téléphone.</p>
     </div>
     <div class="panel p-lav">
       <h2>Journal du jour</h2>
@@ -1710,8 +1710,7 @@ function verifierRappels() {
     });
   });
 }
-setInterval(verifierRappels, 30000);
-verifierRappels();
+// Rappels de routine : seulement en notification (fonction envoyer-rappels), plus de bannière dans l'app
 
 /* ---------- Corps ---------- */
 const NIVEAUX = [
@@ -3289,6 +3288,7 @@ function renderTodoListe() {
     cb.addEventListener("change", () => {
       const x = loadKey(c.cle);
       x[i].fait = cb.checked;
+      if (cb.checked && x[i].rappel) delete x[i].rappel;
       persistKey(c.cle, x);
       renderTodoListe();
     });
@@ -3301,6 +3301,17 @@ function renderTodoListe() {
       li.appendChild(bouton("↑", "", () => deplacerTodo(i, -1)));
       li.appendChild(bouton("↓", "", () => deplacerTodo(i, 1)));
     }
+    if (todoCat === "journee") {
+      if (t.rappel && t.rappel.heure && !t.fait) {
+        const info = document.createElement("span");
+        info.className = "muted";
+        info.style.fontSize = ".8rem";
+        info.textContent = "🔔 " + new Date(t.rappel.heure).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }) + (t.rappel.relance ? " · relance 30 min" : "");
+        span.appendChild(document.createElement("br"));
+        span.appendChild(info);
+      }
+      li.appendChild(bouton(t.rappel ? "🔔 Rappel" : "Rappel", "", () => ouvrirRappelTodo(i, li)));
+    }
     li.appendChild(bouton("Découper", "", () => decouperTache(t, c)));
     li.appendChild(bouton("Supprimer", "", () => {
       const x = loadKey(c.cle);
@@ -3311,6 +3322,96 @@ function renderTodoListe() {
     ul.appendChild(li);
   });
 }
+// Rappel sur une chose de la liste « Journée » : une heure au choix, une seule fois ou relancé
+// toutes les 30 min jusqu'à ce que la chose soit cochée. Supprimer la chose supprime son rappel.
+function versChampDate(d) {
+  const p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+function ouvrirRappelTodo(i, li) {
+  const existant = li.nextElementSibling;
+  if (existant && existant.classList.contains("rappel-todo")) { existant.remove(); return; }
+  document.querySelectorAll(".rappel-todo").forEach(n => n.remove());
+  const x = loadKey(KEY_TODO);
+  const t = x[i];
+  if (!t) return;
+  const bloc = document.createElement("li");
+  bloc.className = "rappel-todo";
+  bloc.style.cssText = "list-style:none;background:rgba(255,255,255,.7);border-radius:14px;padding:10px;margin:0 0 10px";
+  const lab = document.createElement("label");
+  lab.textContent = "Me le rappeler le";
+  const champ = document.createElement("input");
+  champ.type = "datetime-local";
+  champ.style.cssText = "width:100%;padding:10px;border-radius:10px;border:1px solid rgba(58,21,56,.35);margin:6px 0 10px;font:inherit;background:rgba(255,255,255,.8);color:var(--ink)";
+  const defaut = t.rappel && t.rappel.heure ? new Date(t.rappel.heure) : new Date(Date.now() + 3600000);
+  champ.value = versChampDate(defaut);
+  lab.appendChild(champ);
+  const rel = document.createElement("label");
+  rel.className = "chip";
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = t.rappel ? !!t.rappel.relance : true;
+  rel.append(cb, document.createTextNode("Me relancer toutes les 30 min jusqu'à ce que ce soit coché"));
+  const msg = document.createElement("p");
+  msg.className = "muted";
+  msg.style.margin = "6px 0 0";
+  const actions = document.createElement("div");
+  actions.className = "opts";
+  actions.style.marginTop = "8px";
+  actions.appendChild(bouton("Enregistrer le rappel", "primary", () => {
+    if (!champ.value) { msg.textContent = "Choisis une date et une heure."; return; }
+    const quand = new Date(champ.value);
+    if (isNaN(quand.getTime())) { msg.textContent = "Cette heure n'est pas valide."; return; }
+    const y = loadKey(KEY_TODO);
+    if (!y[i]) return;
+    y[i].rappel = { heure: quand.toISOString(), prochain: quand.toISOString(), relance: cb.checked };
+    persistKey(KEY_TODO, y);
+    renderTodoListe();
+  }));
+  if (t.rappel) actions.appendChild(bouton("Retirer le rappel", "", () => {
+    const y = loadKey(KEY_TODO);
+    if (y[i]) delete y[i].rappel;
+    persistKey(KEY_TODO, y);
+    renderTodoListe();
+  }));
+  actions.appendChild(bouton("Annuler", "", () => bloc.remove()));
+  bloc.append(lab, rel, actions, msg);
+  li.after(bloc);
+}
+function verifierRappelsTodo() {
+  if (!rappelBanner.hidden) return;
+  const x = loadKey(KEY_TODO);
+  const maintenant = Date.now();
+  const i = x.findIndex(t => t && t.rappel && t.rappel.prochain && !t.fait && new Date(t.rappel.prochain).getTime() <= maintenant);
+  if (i < 0) return;
+  const t = x[i];
+  if (t.rappel.relance) t.rappel.prochain = new Date(maintenant + 30 * 60000).toISOString();
+  else delete t.rappel.prochain;
+  persistKey(KEY_TODO, x);
+  const texte = "À faire : " + t.texte + (t.rappel.relance ? " (je te relance dans 30 min si ce n'est pas coché)" : "");
+  document.getElementById("rappel-texte").textContent = texte;
+  const ouvrir = document.getElementById("rappel-ouvrir");
+  ouvrir.textContent = "C'est fait";
+  ouvrir.onclick = () => {
+    const y = loadKey(KEY_TODO);
+    const j = y.findIndex(z => z.texte === t.texte && z.rappel);
+    if (j >= 0) { y[j].fait = true; delete y[j].rappel; persistKey(KEY_TODO, y); }
+    cacherRappel();
+    renderTodoListe();
+  };
+  document.getElementById("rappel-plus-tard").onclick = cacherRappel;
+  rappelBanner.hidden = false;
+  void rappelBanner.offsetWidth;
+  rappelBanner.classList.add("montre");
+  try {
+    if ("Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) {
+      navigator.serviceWorker.ready.then(reg => reg.showNotification("Differents", { body: "À faire : " + t.texte, icon: "icon-192.png" }));
+    }
+  } catch (e) {}
+  if (todoCat === "journee") renderTodoListe();
+}
+// Rappels « À faire » : seulement en notification (fonction envoyer-rappels), plus de bannière dans l'app
+
 // Découpe une tâche en petites étapes (IA, via la fonction Supabase « decouper-tache »).
 // Un nouvel appui sur « Découper » masque les étapes ; un autre appui les réaffiche (sans nouvel appel à l'IA).
 const decoupes = {};
@@ -3454,7 +3555,7 @@ function icsRoutine(r) {
   return lignes.join("\r\n");
 }
 
-setInterval(verifierRappelEau, 60000);
+// Rappels d'eau : seulement en notification (fonction envoyer-rappels), plus de bannière dans l'app
 renderEau();
 </script>
 <script>
