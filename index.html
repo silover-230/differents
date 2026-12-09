@@ -3878,13 +3878,15 @@ renderEau();
         abo = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: versUint8(CLE_PUBLIQUE) });
       }
       const j = abo.toJSON();
+      const { data: sess } = await window.sbClient.auth.getSession();
+      if (!sess || !sess.session) { dire("Connecte-toi d'abord à ton compte."); return; }
       const { error } = await window.sbClient.from("abonnements").upsert({
-        endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth
-      });
+        user_id: sess.session.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, cree: new Date().toISOString()
+      }, { onConflict: "endpoint" });
       if (error) throw error;
       dire("Notifications autorisées. Ton téléphone est enregistré pour les rappels.");
     } catch (e) {
-      dire("Impossible d'enregistrer ce téléphone pour les rappels.");
+      dire("Impossible d'enregistrer ce téléphone pour les rappels : " + ((e && e.message) || "erreur inconnue"));
     }
   }
 
