@@ -1265,7 +1265,7 @@ const lireRoutines = () => loadKey(KEY_ROUTINES).map(r => ({
 let routines = lireRoutines();
 /* Cours ou vacances : le serveur ne regarde que « jours ». On y met donc seulement les jours utiles
    des 7 prochains jours ; les jours choisis par la personne restent dans « voulus ». (Même calcul dans Mon carnet.) */
-const QUAND = { cours: "Cours", vac: "Vacances", tout: "Toujours" };
+const QUAND = { cours: "Jours de cours", vac: "Jours sans cours", tout: "Toujours" };
 const VACANCES_DEFAUT = [["2026-12-17", "2027-01-04"], ["2027-02-13", "2027-03-01"], ["2027-04-10", "2027-04-26"], ["2027-05-05", "2027-05-10"], ["2027-07-03", "2027-09-02"]];
 const devineQuand = nom => /vacance|repos/i.test(nom) ? "vac" : /cours|[ée]cole|lyc[ée]e/i.test(nom) ? "cours" : "tout";
 const quandDe = r => (r.rappel && r.rappel.quand) || devineQuand(r.nom);
@@ -1276,6 +1276,26 @@ function enVacances(d) {
   try { const v = JSON.parse(localStorage.getItem("emploi-du-temps-v1")).vacances; if (Array.isArray(v)) liste = v.map(x => [x.debut, x.fin]); } catch (e) {}
   return (liste || VACANCES_DEFAUT).some(v => v[0] <= j && j < v[1]); // fin = jour de la rentrée
 }
+// Un jour « de cours » : pas en vacances, pas mis en « Jour vide » ni en « cours manqué »,
+// et l'emploi du temps (le même que dans Hope) y a au moins un cours. Dimanche et jours sans cours : « sans cours ».
+function aCours(d) {
+  if (enVacances(d)) return false;
+  let st = null;
+  try { st = JSON.parse(localStorage.getItem("emploi-du-temps-v1")); } catch (e) {}
+  const di = (d.getDay() + 6) % 7;
+  if (!st || !st.weeks || !st.weeks.paire) return di < 5; // sans emploi du temps : du lundi au vendredi
+  const p2 = n => String(n).padStart(2, "0");
+  const lundi = x => { const y = new Date(x.getFullYear(), x.getMonth(), x.getDate()); y.setDate(y.getDate() - ((y.getDay() + 6) % 7)); return y; };
+  const lu = lundi(d), wk = lu.getFullYear() + "-" + p2(lu.getMonth() + 1) + "-" + p2(lu.getDate());
+  const k = wk + "|" + di;
+  if ((st.videOn && st.videOn[k]) || (st.manques && st.manques[k])) return false;
+  // semaine paire ou impaire : celle choisie vaut pour cette semaine, et elles alternent ensuite
+  let semaine = st.week === "impaire" ? "impaire" : "paire";
+  const ecart = Math.round((lu - lundi(new Date())) / (7 * 86400000));
+  if (Math.abs(ecart) % 2 === 1) semaine = semaine === "paire" ? "impaire" : "paire";
+  const jour = (st.weeks[semaine] || [])[di] || [];
+  return jour.some(it => it && it.k === "c");
+}
 function joursUtiles(r) {
   const q = quandDe(r), voulus = voulusDe(r).filter(j => j >= 0);
   if (q === "tout") return voulus;
@@ -1284,7 +1304,7 @@ function joursUtiles(r) {
   const ok = voulus.filter(j => {
     let k = (j - auj + 7) % 7; if (!k && passe) k = 7;
     const d = new Date(m.getFullYear(), m.getMonth(), m.getDate() + k + (soir ? 1 : 0)); // la routine du soir prépare le lendemain
-    return enVacances(d) === (q === "vac");
+    return aCours(d) === (q === "cours");
   });
   return ok.length ? ok : [-1]; // aucun jour cette semaine
 }
@@ -1522,7 +1542,7 @@ function texteRappel(r) {
   const nomsJours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
   const voulus = voulusDe(r).filter(j => j >= 0), q = quandDe(r);
   const quels = (voulus.length < 7 ? " les " + voulus.map(j => nomsJours[j]).join(", ") : "")
-    + (q === "vac" ? ", pendant les vacances" : q === "cours" ? ", en période de cours" : "");
+    + (q === "vac" ? ", les jours sans cours (vacances, dimanches…)" : q === "cours" ? ", les jours de cours" : "");
   return r.rappel && r.rappel.fin ? "Rappel à " + r.rappel.heure + ", puis dernier rappel à " + r.rappel.fin + quels : "Pas de rappel";
 }
 
@@ -2590,6 +2610,22 @@ renderSleepHist();
 renderPeriodes();
 renderBilan();
 renderRoutines();
+
+/* Ouverture depuis une notification de routine : ?routine=<id> lance directement la routine.
+   On attend un peu que la synchronisation se termine (elle peut recharger la page une fois). */
+(function () {
+  const id = new URLSearchParams(location.search).get("routine");
+  if (!id) return;
+  setTimeout(() => {
+    routines = lireRoutines();
+    const r = trouverRoutine(id);
+    history.replaceState(null, "", location.pathname);
+    if (!r || run) return;
+    show("routines");
+    ouvrirVue(id);
+    if (r.etapes.length) document.getElementById("demarrer").click();
+  }, 1500);
+})();
 
 /* ---------- Eau ---------- */
 const KEY_EAU = "eau-beta";
