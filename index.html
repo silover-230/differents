@@ -107,6 +107,8 @@
     display:flex;align-items:center;justify-content:center;font-size:1.6rem;
   }
   .routine-card .sous{font-weight:400;font-size:.85rem;color:#5a2a55}
+  .cp-carte{background:linear-gradient(135deg,#fff,var(--lime))}
+  .cp-go{width:100%;min-height:62px;font-size:1.2rem;border-radius:20px}
   .emoji-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:10px}
   .emoji-grid button{min-height:40px;padding:4px 0;font-size:1.3rem;border-radius:10px;background:rgba(255,255,255,.8)}
   .emoji-grid button[aria-pressed="true"]{background:var(--orchid);border-color:var(--orchid)}
@@ -354,12 +356,20 @@
       }
       sessionStorage.removeItem(RECHARGE);
       majStatut("Synchronisée");
+      if (window.apresSynchro) window.apresSynchro();
     } catch (e) {
       console.warn("Synchro impossible pour l'instant :", e);
       majStatut("Hors ligne : sera synchronisée plus tard");
     }
   }
 
+  // Au retour dans l'app : on récupère ce qui a changé ailleurs (carnet, autre appareil)
+  let quitteA = 0;
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden) { quitteA = Date.now(); return; }
+    if (!client || !session || Date.now() - quitteA < 30000) return;
+    try { await tirer(); await envoyer(); if (window.apresSynchro) window.apresSynchro(); } catch (e) { majStatut("Hors ligne : sera synchronisée plus tard"); }
+  });
   window.addEventListener("online", () => { envoyer(); });
   window.addEventListener("DOMContentLoaded", () => {
     if (window.supabase) demarrer();
@@ -510,6 +520,7 @@
 
   <section data-section="routines" hidden>
     <div class="vue" id="rv-liste">
+      <button type="button" class="routine-card cp-carte" id="cp-ouvrir"><span class="sq">🌱</span><span><span id="cp-carte-titre">J'arrive pas à m'y mettre</span><span class="sous" style="display:block" id="cp-carte-sous">Un coup de pouce, une chose à la fois</span></span></button>
       <div class="rv-head">
         <h2>Mes routines</h2>
         <button type="button" class="fab" id="ouvrir-bulle" aria-label="Ajouter une routine">+</button>
@@ -542,7 +553,9 @@
         <label>Dernier rappel, au plus tard, à
           <input type="time" id="rappel-fin">
         </label>
-        <p class="muted" style="margin:8px 0 4px">Les jours où je le reçois</p>
+        <p class="muted" style="margin:8px 0 4px">Pendant quelle période ?</p>
+        <div class="opts" id="rappel-quand" role="group" aria-label="Période de la routine"></div>
+        <p class="muted" style="margin:12px 0 4px">Les jours où je le reçois</p>
         <div id="rappel-jours" style="display:flex;flex-wrap:wrap;gap:6px">
           <label class="chip"><input type="checkbox" value="0"> Lun</label>
           <label class="chip"><input type="checkbox" value="1"> Mar</label>
@@ -603,6 +616,40 @@
         <div id="run-resume-liste"></div>
       </div>
       <p><button type="button" id="run-retour">← Retour aux routines</button></p>
+    </div>
+
+    <div class="vue" id="cp-prep" hidden>
+      <div class="rv-head">
+        <button type="button" id="cp-retour">← Routines</button>
+        <h2 style="margin:0;text-align:right">Coup de pouce</h2>
+      </div>
+      <p style="margin:8px 0">On commence par du tout petit. Tu peux déjà partir, ou ajouter ce que tu as à faire.</p>
+      <p><button type="button" class="primary cp-go" id="cp-go">C'est parti</button></p>
+      <div id="cp-liste"></div>
+      <div class="panel p-sun">
+        <form class="row" id="cp-form" style="margin:0">
+          <input type="text" id="cp-texte" aria-label="Une chose à faire" placeholder="Un truc à faire (ex. Vider mon sac)" autocomplete="off" maxlength="120">
+          <button type="submit">Ajouter</button>
+        </form>
+        <div class="opts" id="cp-idees" style="margin-top:12px"></div>
+      </div>
+      <p class="muted">Cette liste disparaît toute seule quand tu l'as finie.</p>
+    </div>
+
+    <div class="vue" id="cp-run" hidden>
+      <div id="cp-encours" class="run-card">
+        <p class="muted" id="cp-progres"></p>
+        <div class="progress"><span id="cp-barre"></span></div>
+        <div class="run-emoji" id="cp-emoji" role="button" tabindex="0" aria-label="Toucher quand c'est fait"></div>
+        <h2 id="cp-nom" style="font-size:1.5rem;overflow-wrap:anywhere"></h2>
+        <p class="timer" id="cp-chrono">0:00</p>
+        <p><button type="button" class="primary cp-go" id="cp-fait">C'est fait !</button></p>
+        <p><button type="button" id="cp-passer">Passer</button> <button type="button" id="cp-pause">Mettre en pause</button></p>
+      </div>
+      <div id="cp-fini" hidden>
+        <div class="nuage"><i class="b1"></i><i class="b2"></i><i class="b3"></i><span class="txt" id="cp-bravo"></span></div>
+        <p style="text-align:center"><button type="button" class="primary cp-go" id="cp-fermer">Terminer</button></p>
+      </div>
     </div>
 
     <div class="vue" id="rv-historique" hidden>
@@ -1208,13 +1255,56 @@ document.getElementById("save-sleep").addEventListener("click", () => {
 
 /* ---------- Routines ---------- */
 // Une étape = { emoji, nom }. Une routine est « conclue » une fois que l'utilisateur valide ses étapes.
-let routines = loadKey(KEY_ROUTINES).map(r => ({
+const lireRoutines = () => loadKey(KEY_ROUTINES).map(r => ({
   id: r.id,
   nom: r.nom,
   etapes: (r.etapes || []).map(t => typeof t === "string" ? { emoji: "✨", nom: t } : t),
   conclue: r.conclue !== undefined ? r.conclue : (r.etapes || []).length > 0,
   rappel: r.rappel
 }));
+let routines = lireRoutines();
+/* Cours ou vacances : le serveur ne regarde que « jours ». On y met donc seulement les jours utiles
+   des 7 prochains jours ; les jours choisis par la personne restent dans « voulus ». (Même calcul dans Mon carnet.) */
+const QUAND = { cours: "Cours", vac: "Vacances", tout: "Toujours" };
+const VACANCES_DEFAUT = [["2026-12-17", "2027-01-04"], ["2027-02-13", "2027-03-01"], ["2027-04-10", "2027-04-26"], ["2027-05-05", "2027-05-10"], ["2027-07-03", "2027-09-02"]];
+const devineQuand = nom => /vacance|repos/i.test(nom) ? "vac" : /cours|[ée]cole|lyc[ée]e/i.test(nom) ? "cours" : "tout";
+const quandDe = r => (r.rappel && r.rappel.quand) || devineQuand(r.nom);
+const voulusDe = r => (r.rappel && (r.rappel.voulus || r.rappel.jours)) || [0, 1, 2, 3, 4, 5, 6];
+function enVacances(d) {
+  const p2 = n => String(n).padStart(2, "0"), j = d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+  let liste = null;
+  try { const v = JSON.parse(localStorage.getItem("emploi-du-temps-v1")).vacances; if (Array.isArray(v)) liste = v.map(x => [x.debut, x.fin]); } catch (e) {}
+  return (liste || VACANCES_DEFAUT).some(v => v[0] <= j && j < v[1]); // fin = jour de la rentrée
+}
+function joursUtiles(r) {
+  const q = quandDe(r), voulus = voulusDe(r).filter(j => j >= 0);
+  if (q === "tout") return voulus;
+  const m = new Date(), auj = (m.getDay() + 6) % 7, soir = minutesOf(r.rappel.heure) >= 17 * 60;
+  const passe = m.getHours() * 60 + m.getMinutes() > minutesOf(r.rappel.fin || r.rappel.heure);
+  const ok = voulus.filter(j => {
+    let k = (j - auj + 7) % 7; if (!k && passe) k = 7;
+    const d = new Date(m.getFullYear(), m.getMonth(), m.getDate() + k + (soir ? 1 : 0)); // la routine du soir prépare le lendemain
+    return enVacances(d) === (q === "vac");
+  });
+  return ok.length ? ok : [-1]; // aucun jour cette semaine
+}
+function planifierRoutines() {
+  let change = false;
+  routines.forEach(r => {
+    if (!r.rappel || !r.rappel.heure) return;
+    const n = Object.assign({}, r.rappel, { quand: quandDe(r), voulus: voulusDe(r).filter(j => j >= 0) });
+    n.jours = joursUtiles(r);
+    if (JSON.stringify(n) !== JSON.stringify(r.rappel)) { r.rappel = n; change = true; }
+  });
+  if (change) saveRoutines();
+}
+window.apresSynchro = () => {
+  if (run || !document.getElementById("rv-edit").hidden) return; // jamais pendant une routine ou une modification
+  routines = lireRoutines();
+  planifierRoutines();
+  if (!document.getElementById("rv-liste").hidden) renderRoutines();
+};
+let quandChoisi = "tout";
 let editId = null;
 let emojiChoisi = EMOJIS[0];
 let run = null;
@@ -1226,7 +1316,7 @@ function trouverRoutine(id) { return routines.find(r => r.id === id); }
 
 // Affiche une seule vue des routines ; l'animation d'entrée se relance à chaque changement
 function voirVue(vue) {
-  ["rv-liste", "rv-edit", "rv-vue", "rv-run", "rv-historique"].forEach(id => {
+  ["rv-liste", "rv-edit", "rv-vue", "rv-run", "rv-historique", "cp-prep", "cp-run"].forEach(id => {
     document.getElementById(id).hidden = id !== vue;
   });
 }
@@ -1237,6 +1327,7 @@ function voirListeRoutines() {
 }
 
 function renderRoutines() {
+  majCartePouce();
   const el = document.getElementById("routines-liste");
   el.innerHTML = "";
   if (!routines.length) {
@@ -1321,7 +1412,11 @@ function renderEdit() {
   document.getElementById("edit-titre").textContent = r.nom;
   document.getElementById("rappel-heure").value = r.rappel ? r.rappel.heure : "";
   document.getElementById("rappel-fin").value = r.rappel && r.rappel.fin ? r.rappel.fin : "";
-  const joursCoches = r.rappel && r.rappel.jours ? r.rappel.jours : [0, 1, 2, 3, 4, 5, 6];
+  const joursCoches = voulusDe(r);
+  quandChoisi = quandDe(r);
+  const zoneQuand = document.getElementById("rappel-quand");
+  zoneQuand.innerHTML = "";
+  Object.keys(QUAND).forEach(q => { const b = btn(QUAND[q], zoneQuand, bb => { pressOnly(zoneQuand, bb); quandChoisi = q; }); if (q === quandChoisi) pressOnly(zoneQuand, b); });
   document.querySelectorAll("#rappel-jours input").forEach(cb => { cb.checked = joursCoches.includes(Number(cb.value)); });
   document.getElementById("msg-rappel").textContent = "";
   const el = document.getElementById("etapes-liste");
@@ -1409,7 +1504,8 @@ document.getElementById("rappel-enregistrer").addEventListener("click", () => {
   if (minutesOf(fin) <= minutesOf(heure)) { msg.textContent = "Le dernier rappel doit être après le premier."; return; }
   const jours = [...document.querySelectorAll("#rappel-jours input:checked")].map(cb => Number(cb.value));
   if (!jours.length) { msg.textContent = "Choisis au moins un jour."; return; }
-  r.rappel = { heure: heure, fin: fin, jours: jours };
+  r.rappel = { heure: heure, fin: fin, jours: jours, voulus: jours, quand: quandChoisi };
+  r.rappel.jours = joursUtiles(r);
   saveRoutines();
   msg.textContent = "Rappel enregistré.";
 });
@@ -1424,8 +1520,9 @@ document.getElementById("rappel-retirer").addEventListener("click", () => {
 });
 function texteRappel(r) {
   const nomsJours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
-  const quels = r.rappel && r.rappel.jours && r.rappel.jours.length < 7
-    ? " les " + r.rappel.jours.map(j => nomsJours[j]).join(", ") : "";
+  const voulus = voulusDe(r).filter(j => j >= 0), q = quandDe(r);
+  const quels = (voulus.length < 7 ? " les " + voulus.map(j => nomsJours[j]).join(", ") : "")
+    + (q === "vac" ? ", pendant les vacances" : q === "cours" ? ", en période de cours" : "");
   return r.rappel && r.rappel.fin ? "Rappel à " + r.rappel.heure + ", puis dernier rappel à " + r.rappel.fin + quels : "Pas de rappel";
 }
 
@@ -1589,6 +1686,113 @@ function afficherResume() {
   t.textContent = "Total : " + formatTemps(total);
   liste.appendChild(t);
 }
+
+/* ---------- Coup de pouce : quand on n'arrive pas à se lancer ----------
+   Une liste d'un seul usage : elle marche comme une routine, puis s'efface. Pas d'historique, pas de rappel. */
+const KEY_POUCE = "coup-de-pouce-beta"; // {etapes, i, debut, lance, faites} ou {} quand il n'y en a pas
+const POUCE_DEPART = [["🦶", "Poser les pieds par terre"], ["💧", "Boire une gorgée d'eau"], ["🌤", "Ouvrir les volets"]];
+const POUCE_IDEES = [["📱", "Poser mon téléphone loin de moi"], ["🚽", "Aller aux toilettes"], ["👕", "M'habiller"], ["🍪", "Manger un petit truc"], ["🚿", "Me passer de l'eau sur le visage"], ["🎧", "Mettre une musique"]];
+const POUCE_EMOJIS = [[/dent/i, "🦷"], [/douche|laver|visage/i, "🚿"], [/habill|v[êe]tement/i, "👕"], [/manger|d[ée]jeuner|go[ûu]ter/i, "🍳"], [/eau|boire/i, "💧"], [/sac/i, "🎒"], [/ranger|m[ée]nage|poubelle|machine/i, "🧹"], [/devoir|cours|r[ée]viser|lire|livre/i, "📚"], [/appel|t[ée]l[ée]phone|message/i, "📱"], [/sortir|partir|courses/i, "🚪"]];
+const lirePouce = () => { try { const p = JSON.parse(localStorage.getItem(KEY_POUCE)); return p && Array.isArray(p.etapes) && p.etapes.length ? p : null; } catch (e) { return null; } };
+const ecrirePouce = p => { try { localStorage.setItem(KEY_POUCE, JSON.stringify(p || {})); } catch (e) {} };
+const emojiPouce = t => (POUCE_EMOJIS.find(x => x[0].test(t)) || [0, "✨"])[1];
+const elem = id => document.getElementById(id);
+let pouceTimer = null;
+
+function majCartePouce() {
+  const p = lirePouce(), enCours = p && p.lance;
+  elem("cp-carte-titre").textContent = enCours ? "Reprendre mon coup de pouce" : "J'arrive pas à m'y mettre";
+  elem("cp-carte-sous").textContent = enCours ? "Il reste " + (p.etapes.length - p.i) + " petite(s) chose(s)" : "Un coup de pouce, une chose à la fois";
+}
+function ouvrirPouce() {
+  const p = lirePouce();
+  if (p && p.lance) { p.debut = Date.now(); ecrirePouce(p); voirPouce(); return; }
+  if (!p) ecrirePouce({ etapes: POUCE_DEPART.map(e => ({ emoji: e[0], nom: e[1] })), i: 0, faites: 0 });
+  voirVue("cp-prep");
+  renderPouce();
+}
+function changerPouce(f) { const p = lirePouce() || { etapes: [], i: 0, faites: 0 }; f(p.etapes); ecrirePouce(p); renderPouce(); }
+function renderPouce() {
+  const p = lirePouce(), etapes = p ? p.etapes : [];
+  const liste = elem("cp-liste");
+  liste.innerHTML = "";
+  etapes.forEach((e, i) => {
+    const row = document.createElement("div");
+    row.className = "step-row";
+    const sq = document.createElement("span"); sq.className = "sq"; sq.textContent = e.emoji;
+    const nom = document.createElement("span"); nom.className = "nom"; nom.style.overflowWrap = "anywhere"; nom.textContent = e.nom;
+    const x = petitBouton("✕", () => changerPouce(l => l.splice(i, 1)));
+    x.setAttribute("aria-label", "Enlever : " + e.nom);
+    row.append(sq, nom, x);
+    liste.appendChild(row);
+  });
+  elem("cp-go").disabled = !etapes.length;
+  const zone = elem("cp-idees"), pris = etapes.map(e => e.nom);
+  zone.innerHTML = "";
+  let todo = [];
+  try { todo = loadKey("todo-beta").filter(t => t && t.texte && !t.fait).slice(0, 6).map(t => [emojiPouce(t.texte), t.texte, true]); } catch (e) {}
+  todo.concat(POUCE_DEPART, POUCE_IDEES).filter(e => !pris.includes(e[1])).forEach(e => {
+    btn("+ " + e[0] + " " + e[1], zone, () => changerPouce(l => l.push(e[2] ? { emoji: e[0], nom: e[1], todo: true } : { emoji: e[0], nom: e[1] })));
+  });
+}
+function voirPouce() {
+  voirVue("cp-run");
+  elem("cp-encours").hidden = false;
+  elem("cp-fini").hidden = true;
+  const p = lirePouce();
+  if (!p) { voirListeRoutines(); return; }
+  const e = p.etapes[p.i], em = elem("cp-emoji");
+  elem("cp-progres").textContent = p.i === 0 ? "Juste ça, rien d'autre" : "Encore " + (p.etapes.length - p.i) + (p.etapes.length - p.i > 1 ? " petites choses" : " petite chose");
+  elem("cp-barre").style.width = Math.round(p.i / p.etapes.length * 100) + "%";
+  em.textContent = e.emoji;
+  elem("cp-nom").textContent = e.nom;
+  elem("cp-chrono").textContent = formatChrono(Date.now() - p.debut);
+  em.classList.remove("bump"); void em.offsetWidth; em.classList.add("bump");
+  clearInterval(pouceTimer);
+  pouceTimer = setInterval(() => { elem("cp-chrono").textContent = formatChrono(Date.now() - p.debut); }, 500);
+}
+function avancerPouce(fait) {
+  const p = lirePouce();
+  if (!p) return;
+  const e = p.etapes[p.i];
+  if (fait) {
+    p.faites = (p.faites || 0) + 1;
+    if (e.todo) { const l = loadKey("todo-beta"), t = l.find(x => x && x.texte === e.nom && !x.fait); if (t) { t.fait = true; delete t.rappel; persistKey("todo-beta", l); if (typeof renderTodo === "function") renderTodo(); } }
+  }
+  p.i++;
+  p.debut = Date.now();
+  if (p.i < p.etapes.length) { ecrirePouce(p); voirPouce(); return; }
+  clearInterval(pouceTimer);
+  ecrirePouce(null); // terminée : elle disparaît
+  elem("cp-encours").hidden = true;
+  elem("cp-fini").hidden = false;
+  elem("cp-bravo").textContent = p.faites ? "Tu as réussi à te lancer. C'était le plus dur, bravo !" : "Tu as essayé, et ça compte. On réessaie quand tu veux.";
+}
+function quitterPouce() { clearInterval(pouceTimer); voirListeRoutines(); }
+elem("cp-ouvrir").addEventListener("click", ouvrirPouce);
+elem("cp-retour").addEventListener("click", quitterPouce);
+elem("cp-pause").addEventListener("click", quitterPouce);
+elem("cp-fermer").addEventListener("click", quitterPouce);
+elem("cp-go").addEventListener("click", () => {
+  const p = lirePouce(); if (!p) return;
+  p.lance = true; p.i = 0; p.faites = 0; p.debut = Date.now(); ecrirePouce(p); voirPouce(); scrollTo(0, 0);
+});
+elem("cp-fait").addEventListener("click", () => avancerPouce(true));
+elem("cp-emoji").addEventListener("click", () => avancerPouce(true));
+elem("cp-emoji").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); avancerPouce(true); } });
+elem("cp-passer").addEventListener("click", () => avancerPouce(false));
+elem("cp-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const inp = elem("cp-texte"), t = inp.value.trim();
+  if (!t) { inp.focus(); return; }
+  inp.value = "";
+  changerPouce(l => l.push({ emoji: emojiPouce(t), nom: t }));
+});
+// L'app s'est fermée en plein milieu : on retombe directement sur l'étape
+window.addEventListener("DOMContentLoaded", () => {
+  const p = lirePouce();
+  if (p && p.lance && Date.now() - p.debut < 3 * 36e5) { show("routines"); voirPouce(); }
+});
 
 /* Historique des routines et encouragements */
 const PHRASES_ROUTINE = [
